@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102035">
+  <title>SATS Testbed</title>
+  <link rel="icon" href="/inpe.png">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/inpe.png" alt="INPE" width="56" height="47">
+      <div class="brand-text">
+        <div class="brand-name">SATS Testbed <span class="version">v0.1.0</span></div>
+        <div class="brand-note">Projeto acadêmico · INPE · SQG-214</div>
+      </div>
+    </div>
+    <div class="project-actions">
+      <label class="project-select"><span>Projeto ativo</span><select id="project-select" aria-label="Projeto ativo"><option>Carregando…</option></select></label>
+      <button class="button secondary" data-action="new-project"><span class="button-mark" aria-hidden="true">+</span> Novo projeto</button>
+    </div>
+  </header>
+  <div class="shell">
+    <aside class="rail" aria-label="Navegação">
+      <div class="rail-main">
+        <div class="rail-label">ÁREAS DO PROJETO</div>
+        <nav aria-label="Áreas do projeto">
+          <button data-view="bench" class="nav-item" title="Bancada" aria-current="page"><i class="nav-icon icon-bench" aria-hidden="true"></i>Bancada</button>
+          <button data-view="files" class="nav-item" title="Arquivos"><i class="nav-icon icon-files" aria-hidden="true"></i>Arquivos</button>
+          <button data-view="runs" class="nav-item" title="Ensaios"><i class="nav-icon icon-runs" aria-hidden="true"></i>Ensaios</button>
+          <button data-view="firmware" class="nav-item" title="Firmware"><i class="nav-icon icon-firmware" aria-hidden="true"></i>Firmware</button>
+        </nav>
+      </div>
+      <div class="rail-bottom">
+        <button data-view="help" class="nav-item" title="Guia rápido"><i class="nav-icon icon-help" aria-hidden="true">?</i>Guia rápido</button>
+        <button data-action="quit" class="nav-item"><i class="nav-icon icon-quit" aria-hidden="true">↗</i>Encerrar</button>
+        <div class="rail-footer"><span class="status-dot"></span><span>Ambiente local</span></div>
+      </div>
+    </aside>
+    <main id="main" tabindex="-1">
+      <div id="main-notice" class="alert error" role="status" hidden></div>
+      <section id="view-empty" class="empty-panel" hidden>
+        <div class="empty-icon" aria-hidden="true">⊞</div>
+        <h1>Abra um projeto SATS</h1>
+        <p>Reúna modelos, firmware, roteiros e registros de ensaio na mesma pasta.</p>
+        <div class="actions center">
+          <button class="button primary" data-action="new-project">Criar projeto</button>
+          <button class="button secondary" data-action="demo">Abrir demonstrador</button>
+        </div>
+      </section>
+      <section id="view-bench" hidden>
+        <header class="page-head">
+          <div>
+            <div class="overline"><span></span> MONITORAMENTO SERIAL</div>
+            <h1 id="bench-title">Bancada de interoperabilidade</h1>
+          </div>
+          <div class="actions">
+            <button class="button secondary" data-action="edit-bench">Editar bancada</button>
+            <button class="button primary" data-action="save-both"><span class="download-icon" aria-hidden="true">↓</span> Salvar log combinado</button>
+          </div>
+        </header>
+        <div class="runbar">
+          <div class="runbar-info">
+            <span id="bench-mode" class="pill"></span>
+            <label for="bench-run">Execução ativa</label>
+            <select id="bench-run" aria-label="Execução ativa"></select>
+          </div>
+          <button class="button text-button" data-action="new-run"><span class="button-mark" aria-hidden="true">+</span> Nova execução</button>
+        </div>
+        <div id="demo-banner" class="demo-banner" hidden>
+          <div class="demo-hint"><span class="demo-icon" aria-hidden="true">▷</span><div><strong>Simulação da interface</strong><p>Conecte os dois painéis e envie <kbd>n</kbd> no OBC para observar o ciclo. Use <kbd>s</kbd> para consultar o estado.</p></div></div>
+          <button class="button secondary" data-action="connect-demo">Conectar simulação</button>
+        </div>
+        <div class="section-head">
+          <h2>Monitores seriais</h2>
+          <button class="button text-button" data-action="refresh"><span class="refresh-icon" aria-hidden="true">↻</span> Atualizar portas</button>
+        </div>
+        <div class="panel-grid" id="panels"></div>
+        <div class="bench-foot">
+          <span id="bench-foot-note">Os timestamps seguem o relógio do computador.</span>
+          <button class="button text-button" data-view="runs">Ver histórico de ensaios <span aria-hidden="true">→</span></button>
+        </div>
+      </section>
+      <section id="view-files" hidden>
+        <header class="page-head">
+          <div><div class="overline"><span></span> MATERIAIS DO PROJETO</div><h1>Arquivos</h1></div>
+          <div class="actions">
+            <button class="button secondary" data-action="open-folder">Abrir pasta</button>
+            <button class="button primary" data-action="import-file"><span class="button-mark" aria-hidden="true">+</span> Importar arquivos</button>
+          </div>
+        </header>
+        <div class="surface">
+          <div class="filters" id="artifact-filters" aria-label="Filtrar arquivos"></div>
+          <div id="artifact-list"></div>
+        </div>
+      </section>
+      <section id="view-runs" hidden>
+        <header class="page-head">
+          <div><div class="overline"><span></span> MIL · SIL · HIL</div><h1>Ensaios</h1></div>
+          <div class="actions">
+            <button class="button secondary" data-action="import-script">Importar roteiro</button>
+            <button class="button primary" data-action="new-run"><span class="button-mark" aria-hidden="true">+</span> Nova execução</button>
+          </div>
+        </header>
+        <div class="surface">
+          <div class="filters" id="run-filters" aria-label="Filtrar fase"></div>
+          <div id="run-list"></div>
+        </div>
+        <div class="surface below">
+          <div class="surface-head"><h2>Roteiros do projeto</h2></div>
+          <div id="script-list"></div>
+        </div>
+      </section>
+      <section id="view-firmware" hidden>
+        <header class="page-head">
+          <div><div class="overline"><span></span> ARDUINO CLI</div><h1>Firmware</h1></div>
+          <div class="actions">
+            <button class="button secondary" data-action="cli-settings">Configurar Arduino CLI</button>
+            <button class="button primary" data-action="import-sketch"><span class="button-mark" aria-hidden="true">+</span> Importar sketch</button>
+          </div>
+        </header>
+        <div id="cli-banner" class="tool-banner"></div>
+        <div class="firmware-grid">
+          <form id="compile-form" class="surface form-card">
+            <h2>Compilar</h2>
+            <label>Sketch e revisão<select name="sketch" required></select></label>
+            <label>Placa (FQBN)<input name="fqbn" value="arduino:avr:uno" spellcheck="false" required></label>
+            <details class="library-details"><summary>Bibliotecas do projeto</summary><div id="libraries"></div></details>
+            <div class="actions"><button type="submit" class="button primary">Compilar sketch</button></div>
+          </form>
+          <form id="upload-form" class="surface form-card">
+            <h2>Gravar no Arduino</h2>
+            <label>Compilação concluída<select name="build" required></select></label>
+            <label>Porta da placa<select name="port" required></select></label>
+            <p id="upload-hint" class="field-note"></p>
+            <div class="actions"><button type="submit" class="button primary">Gravar firmware</button><button type="button" class="button text-button" data-action="refresh">Atualizar portas</button></div>
+          </form>
+        </div>
+        <div class="surface below">
+          <div class="surface-head"><h2>Histórico de compilação e gravação</h2></div>
+          <div id="build-list"></div>
+        </div>
+      </section>
+      <section id="view-help" hidden>
+        <header class="page-head"><div><div class="overline"><span></span> SATS TESTBED</div><h1>Guia rápido</h1></div></header>
+        <div class="surface guide">
+          <h2>Experimentar com o demonstrador</h2>
+          <p>Abra o demonstrador, conecte os dois painéis e envie <kbd>n</kbd> no OBC. A simulação apresenta o fluxo nominal e o resultado 42 após cerca de 5 segundos. Envie <kbd>s</kbd> em qualquer painel para consultar seu estado.</p>
+          <button class="button secondary" data-action="demo">Abrir demonstrador</button>
+          <h2>Conectar dois Arduino Uno R3</h2>
+          <p>Com as placas desenergizadas, interligue A4/SDA, A5/SCL e GND. Depois, conecte cada placa ao computador por USB. O endereço I²C de sete bits da carga útil é <code>0x13</code>. Abra uma execução HIL com portas seriais e escolha a COM de cada placa, a 115200 baud.</p>
+          <p>A abertura da porta com DTR/RTS ativos pode reiniciar o Uno R3. O botão <strong>Reset</strong> reabre apenas a porta selecionada. Consulte o banner de inicialização do firmware para confirmar o reinício.</p>
+          <h2>Preparar compilação e gravação</h2>
+          <p>Instale <strong>Arduino AVR Boards</strong> pelo Gerenciador de Placas da Arduino IDE 2 ou execute <code>arduino-cli core install arduino:avr</code>. Em <strong>Firmware</strong>, confira o Arduino CLI, compile um sketch e escolha sua COM para gravar.</p>
+          <h2>Registrar ensaios</h2>
+          <p>Em <strong>Ensaios</strong>, escolha fase, caso e revisões conhecidas ao criar uma execução. Importe roteiros e logs de UPPAAL, CREATE ou outras ferramentas em <strong>Arquivos</strong> ou <strong>Ensaios</strong>. A aplicação armazena o roteiro como arquivo. A captura da bancada fica na execução ativa e pode ser exportada em TXT.</p>
+          <p class="field-note">A simulação do demonstrador reproduz o roteiro de bancada na interface. A verificação formal continua no UPPAAL e a geração de código no CREATE.</p>
+        </div>
+      </section>
+      <div id="loading" class="loading">Abrindo o SATS Testbed…</div>
+    </main>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <form id="dialog-form">
+      <div class="dialog-head"><h2 id="dialog-title"></h2><button type="button" class="button icon-button" data-action="close-dialog" aria-label="Fechar">×</button></div>
+      <div id="dialog-body"></div>
+      <div id="dialog-error" class="alert error" role="alert" hidden></div>
+      <div class="dialog-foot"><button type="button" class="button secondary" data-action="close-dialog">Cancelar</button><button type="submit" class="button primary" id="dialog-submit">Salvar</button></div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <template id="panel-template">
+    <article class="panel">
+      <header class="panel-head">
+        <div class="panel-identity"><span class="panel-chip"></span><div><h3></h3><div class="panel-description"></div></div></div>
+        <span class="pill panel-status"><span class="status-dot"></span><span class="status-text">Desconectado</span></span>
+      </header>
+      <div class="panel-config">
+        <label>Porta serial<select data-field="port" aria-label="Porta serial"></select></label>
+        <label>Velocidade <span class="label-unit">(baud)</span><select data-field="baud" aria-label="Velocidade (baud)"></select></label>
+        <button class="button connect" type="button">Conectar</button>
+      </div>
+      <div class="panel-options">
+        <label class="check"><input type="checkbox" data-field="timestamp"> Timestamp</label>
+        <label class="check"><input type="checkbox" data-field="lines"> Uma linha por mensagem</label>
+        <div class="panel-tools">
+          <button type="button" class="button micro reset-button" title="Reabrir a porta para reiniciar o Arduino">Reset</button>
+          <button type="button" class="button micro clear-button">Limpar</button>
+          <button type="button" class="button micro save-button"><span aria-hidden="true">↓</span> Log</button>
+        </div>
+      </div>
+      <div class="terminal-wrap">
+        <div class="terminal-top"><span class="terminal-label">CONSOLE SERIAL</span><span class="terminal-count">0 registros</span></div>
+        <div tabindex="0" class="terminal" role="log" aria-live="off">
+          <div class="terminal-placeholder"><span aria-hidden="true">›_</span><p>Aguardando conexão</p></div>
+          <div class="terminal-lines"></div>
+        </div>
+      </div>
+      <div class="panel-error alert error" role="status" hidden></div>
+      <form class="command-form">
+        <label class="command-label"><span>Comando</span><input name="command" maxlength="4096" spellcheck="false" autocomplete="off" placeholder="Digite um comando"></label>
+        <label>Final de linha<select data-field="ending" aria-label="Final de linha"><option value="none">Nenhum</option><option value="lf">LF</option><option value="cr">CR</option><option value="crlf">CR + LF</option></select></label>
+        <button class="button send-button" type="submit">Enviar <span aria-hidden="true">↵</span></button>
+      </form>
+    </article>
+  </template>
+</body>
+</html>

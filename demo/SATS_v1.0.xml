@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.6//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_6.dtd'>
+<nta>
+	<declaration>// Place global declarations here.
+chan iniciar, pronto, ler, dados;
+urgent chan cancelar;
+
+int[0,255] dadoPL = 0;
+int[0,255] dadoOBC = 0;
+bool recebido = false;
+const int T_AQ = 5;
+const int T_ESPERA = 10;</declaration>
+	<template>
+		<name x="5" y="5">OBC</name>
+		<declaration>// Place local declarations here.
+clock tOBC;</declaration>
+		<location id="id0" x="-357" y="-280">
+			<name x="-348" y="-306">OCIOSO</name>
+		</location>
+		<location id="id1" x="-357" y="-136">
+			<name x="-348" y="-170">AguardaPronto</name>
+			<label kind="invariant" x="-501" y="-144">tOBC &lt;= T_ESPERA</label>
+		</location>
+		<location id="id2" x="-357" y="8">
+			<name x="-340" y="-1">SolicitaDados</name>
+		</location>
+		<location id="id3" x="-357" y="280">
+			<name x="-340" y="272">CONCLUIDO</name>
+		</location>
+		<location id="id4" x="-357" y="144">
+			<name x="-340" y="127">AguardaDados</name>
+		</location>
+		<location id="id5" x="-161" y="-136">
+			<name x="-144" y="-145">FalhaTimeout</name>
+		</location>
+		<init ref="id0"/>
+		<transition id="id6">
+			<source ref="id5"/>
+			<target ref="id0"/>
+			<label kind="synchronisation" x="-119" y="-263">cancelar!</label>
+			<label kind="assignment" x="-119" y="-246">dadoOBC = 0, 
+recebido = false</label>
+			<nail x="-127" y="-178"/>
+			<nail x="-127" y="-280"/>
+		</transition>
+		<transition id="id7">
+			<source ref="id1"/>
+			<target ref="id5"/>
+			<label kind="guard" x="-340" y="-136">tOBC &gt;= T_ESPERA</label>
+		</transition>
+		<transition id="id8">
+			<source ref="id3"/>
+			<target ref="id0"/>
+			<nail x="-518" y="246"/>
+			<nail x="-518" y="-170"/>
+		</transition>
+		<transition id="id9">
+			<source ref="id4"/>
+			<target ref="id3"/>
+			<label kind="synchronisation" x="-348" y="161">dados?</label>
+			<label kind="assignment" x="-348" y="178">dadoOBC = dadoPL, 
+recebido = true</label>
+		</transition>
+		<transition id="id10">
+			<source ref="id2"/>
+			<target ref="id4"/>
+			<label kind="synchronisation" x="-348" y="34">ler!</label>
+		</transition>
+		<transition id="id11">
+			<source ref="id1"/>
+			<target ref="id2"/>
+			<label kind="synchronisation" x="-348" y="-76">pronto?</label>
+		</transition>
+		<transition id="id12">
+			<source ref="id0"/>
+			<target ref="id1"/>
+			<label kind="synchronisation" x="-348" y="-263">iniciar!</label>
+			<label kind="assignment" x="-348" y="-246">dadoOBC = 0, 
+recebido = false, 
+tOBC = 0</label>
+		</transition>
+	</template>
+	<template>
+		<name>PL</name>
+		<declaration>clock tPL;</declaration>
+		<location id="id13" x="-561" y="-603">
+			<name x="-552" y="-629">PRONTA</name>
+		</location>
+		<location id="id14" x="-561" y="-459">
+			<name x="-544" y="-459">ADQUIRINDO</name>
+			<label kind="invariant" x="-671" y="-467">tPL &lt;= T_AQ</label>
+		</location>
+		<location id="id15" x="-561" y="-340">
+			<name x="-544" y="-340">DadosProntos</name>
+		</location>
+		<location id="id16" x="-561" y="-195">
+			<name x="-544" y="-203">AguardaLeitura</name>
+		</location>
+		<location id="id17" x="-561" y="-42">
+			<name x="-544" y="-51">EnviaDados</name>
+		</location>
+		<init ref="id13"/>
+		<transition id="id18">
+			<source ref="id15"/>
+			<target ref="id13"/>
+			<label kind="synchronisation" x="-323" y="-578">cancelar?</label>
+			<label kind="assignment" x="-323" y="-561">dadoPL = 0</label>
+			<nail x="-331" y="-399"/>
+			<nail x="-331" y="-603"/>
+		</transition>
+		<transition id="id19">
+			<source ref="id14"/>
+			<target ref="id13"/>
+			<label kind="synchronisation" x="-433" y="-578">cancelar?</label>
+			<label kind="assignment" x="-433" y="-561">dadoPL = 0</label>
+			<nail x="-442" y="-501"/>
+			<nail x="-442" y="-586"/>
+		</transition>
+		<transition id="id20">
+			<source ref="id17"/>
+			<target ref="id13"/>
+			<label kind="synchronisation" x="-697" y="-119">dados!</label>
+			<nail x="-705" y="-85"/>
+			<nail x="-705" y="-484"/>
+		</transition>
+		<transition id="id21">
+			<source ref="id16"/>
+			<target ref="id17"/>
+			<label kind="synchronisation" x="-552" y="-161">ler?</label>
+		</transition>
+		<transition id="id22">
+			<source ref="id15"/>
+			<target ref="id16"/>
+			<label kind="synchronisation" x="-552" y="-314">pronto!</label>
+		</transition>
+		<transition id="id23">
+			<source ref="id14"/>
+			<target ref="id15"/>
+			<label kind="guard" x="-552" y="-433">tPL &gt;= T_AQ</label>
+			<label kind="assignment" x="-552" y="-416">dadoPL = 42</label>
+		</transition>
+		<transition id="id24">
+			<source ref="id13"/>
+			<target ref="id14"/>
+			<label kind="synchronisation" x="-552" y="-578">iniciar?</label>
+			<label kind="assignment" x="-552" y="-561">dadoPL = 0, 
+tPL = 0</label>
+		</transition>
+	</template>
+	<system>system OBC, PL;</system>
+	<queries>
+		<option key="--diagnostic" value="1"/>
+		<query>
+			<formula>E&lt;&gt; OBC.CONCLUIDO</formula>
+			<comment>É possível concluir uma aquisição.</comment>
+			<result outcome="success" type="quality" timestamp="2026-10-28 14:13:15 -0300">
+				<option key="--diagnostic" value="1"/>
+			</result>
+		</query>
+		<query>
+			<formula>A[] not deadlock</formula>
+			<comment>O modelo não possui estados de deadlock.</comment>
+			<result outcome="success" type="quality" timestamp="2026-10-28 14:08:03 -0300">
+				<option key="--diagnostic" value="1"/>
+			</result>
+		</query>
+		<query>
+			<formula>A[] (OBC.CONCLUIDO imply (recebido &amp;&amp; dadoOBC == dadoPL))</formula>
+			<comment>Sempre que o OBC conclui, houve recebimento e os dados são iguais.</comment>
+			<result outcome="success" type="quality" timestamp="2026-10-28 14:08:04 -0300">
+				<option key="--diagnostic" value="1"/>
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; OBC.FalhaTimeout</formula>
+			<comment>É possível atingir uma falha por tempo de espera excedido.</comment>
+			<result outcome="success" type="quality" timestamp="2026-10-28 14:08:08 -0300">
+				<option key="--diagnostic" value="1"/>
+			</result>
+		</query>
+		<query>
+			<formula>OBC.FalhaTimeout --&gt; OBC.OCIOSO</formula>
+			<comment>Toda ocorrência de timeout é seguida de retorno do OBC ao estado ocioso.</comment>
+			<result outcome="success" type="quality" timestamp="2026-10-28 14:08:10 -0300">
+				<option key="--diagnostic" value="1"/>
+			</result>
+		</query>
+	</queries>
+</nta>
