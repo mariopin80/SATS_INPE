@@ -3,10 +3,12 @@
 import os
 from contextlib import contextmanager
 
+from .i18n import tr
+
 
 @contextmanager
 def project_lock(lock_path):
-    message = "Já existe um SATS Testbed aberto para esta pasta. Feche essa janela e tente novamente."
+    message = tr("Já existe um SATS Testbed aberto para esta pasta. Feche essa janela e tente novamente.")
     if os.name == "nt":
         import ctypes
         from ctypes import wintypes

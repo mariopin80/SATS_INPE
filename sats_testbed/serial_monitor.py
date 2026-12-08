@@ -14,6 +14,7 @@ import serial
 from serial.tools import list_ports
 
 from . import VERSION
+from .i18n import tr
 from .storage import KINDS, LINEAGE, ROLES, artifact_label, now
 
 BAUD_RATES = (300, 600, 750, 1200, 2400, 4800, 9600, 19200, 31250, 38400,
@@ -71,7 +72,7 @@ class Journal:
             return
         last = tail.rfind(b"\n")
         if last < 0 and end > len(tail):
-            raise OSError("A última linha da captura está danificada.")
+            raise OSError(tr("A última linha da captura está danificada."))
         self.handle.truncate(end - len(tail) + last + 1)
         self.handle.seek(0, os.SEEK_END)
 
@@ -84,7 +85,7 @@ class Journal:
 def export_log(store, project, run, target, role="both"):
     path = store.journal(project, run)
     if not path.is_file():
-        raise ValueError("Esta execução ainda não tem captura serial.")
+        raise ValueError(tr("Esta execução ainda não tem captura serial."))
     mode = "SIMULAÇÃO DA INTERFACE" if run["mode"] == "sim" else "PORTAS SERIAIS"
     lineage = store.revisions_for_run(run)
     count = 0
@@ -116,7 +117,7 @@ def export_log(store, project, run, target, role="both"):
                          f"{event['panel']}] {event['kind']}  {detail}\n")
             count += 1
     if not count:
-        raise ValueError("Este painel ainda não tem registros na execução.")
+        raise ValueError(tr("Este painel ainda não tem registros na execução."))
 
 
 class Framer:
@@ -188,7 +189,7 @@ class PortWorker(threading.Thread):
                     if sent:
                         self.emit("tx", tx[:sent])
                     if sent != len(tx):
-                        self.emit("notice", "A porta aceitou apenas parte do comando.")
+                        self.emit("notice", tr("A porta aceitou apenas parte do comando."))
                 incoming = device.read(max(1, min(device.in_waiting, 4096)))
                 if incoming and not pending:
                     batch_start = monotonic()
@@ -253,7 +254,7 @@ class Monitor(QObject):
         try:
             event = self.journal.append(role, panel, kind, data, message, timestamp)
         except (OSError, ValueError) as error:
-            self.warning.emit(f"Falha ao registrar a captura: {error}")
+            self.warning.emit(tr("Falha ao registrar a captura: {error}", error=error))
             return
         self.captured.emit(event)
 
@@ -272,9 +273,9 @@ class Monitor(QObject):
         if virtual:
             port = f"SIM-{role.upper()}"
         if not port:
-            raise ValueError("Selecione uma porta serial.")
+            raise ValueError(tr("Selecione uma porta serial."))
         if any(s["port"].casefold() == port.casefold() for s in self.panels.values()):
-            raise ValueError(f"A porta {port} já está em uso pelo outro painel.")
+            raise ValueError(tr("A porta {port} já está em uso pelo outro painel.", port=port))
         self.serial_count += 1
         token = self.serial_count
         entry = {"port": port, "baud": baud, "token": token, "worker": None, "state": "starting"}
@@ -284,7 +285,7 @@ class Monitor(QObject):
             self.sim_state[role] = "OCIOSO" if role == "obc" else "PRONTA"
             if role == "obc":
                 self.sim_received = False
-            self.record(role, "SYS", message=f"Canal simulado {port} aberto.")
+            self.record(role, "SYS", message=tr("Canal simulado {port} aberto.", port=port))
             QTimer.singleShot(250, self, lambda: self._ready(role, token, simulated=True))
         else:
             worker = PortWorker(role, token, port, baud, self.inbox)
@@ -295,7 +296,7 @@ class Monitor(QObject):
         entry = self.panels.get(role)
         if entry is None:
             return
-        self.record(role, "SYS", message=reason)
+        self.record(role, "SYS", message=tr(reason))
         worker = entry["worker"]
         if worker:
             self._state(role, "closing")
@@ -310,7 +311,7 @@ class Monitor(QObject):
         entry = self.panels.get(role)
         if entry is None or entry["state"] != "connected":
             return
-        self.record(role, "SYS", message="Reset solicitado · reabrindo apenas esta porta.")
+        self.record(role, "SYS", message=tr("Reset solicitado · reabrindo apenas esta porta."))
         self.reopen[role] = (entry["port"], entry["baud"])
         self.disconnect_panel(role, "Porta fechada para reset.")
         if entry["worker"] is None:
@@ -334,13 +335,13 @@ class Monitor(QObject):
         if not payload:
             return
         if len(payload) > 4096:
-            raise ValueError("O comando excede 4.096 bytes.")
+            raise ValueError(tr("O comando excede 4.096 bytes."))
         worker = self.panels[role]["worker"]
         if worker:
             try:
                 worker.commands.put_nowait(payload)
             except queue.Full:
-                raise ValueError("A fila de envio está cheia. Tente novamente.")
+                raise ValueError(tr("A fila de envio está cheia. Tente novamente."))
         else:
             self.record(role, "TX", data=payload)
             self._sim_send(role, text.lower())
@@ -417,7 +418,7 @@ class Monitor(QObject):
                 continue
             if kind == "open" and entry["state"] == "starting":
                 self.record(role, "SYS",
-                            message=f"Porta {entry['port']} aberta · {entry['baud']} baud · 8N1 · DTR/RTS ativos.")
+                            message=tr("Porta {port} aberta · {baud} baud · 8N1 · DTR/RTS ativos.", port=entry["port"], baud=entry["baud"]))
                 QTimer.singleShot(1200, self, lambda r=role, t=token: self._ready(r, t))
             elif kind in ("rx", "tx"):
                 self.record(role, kind.upper(), data=payload, timestamp=timestamp)
@@ -447,7 +448,7 @@ class Monitor(QObject):
                 if entry["worker"]:
                     entry["worker"].join(timeout=0.02)
         if self.panels:
-            raise ValueError("Aguarde o fechamento das portas e tente novamente.")
+            raise ValueError(tr("Aguarde o fechamento das portas e tente novamente."))
 
     def close(self):
         self.stop_all("Aplicativo encerrado.")
