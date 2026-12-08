@@ -14,11 +14,25 @@ jobs:
       contents: write
     concurrency: sats-release-v0.1.2
     steps:
+      - name: Conferir se o pacote já foi publicado
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v0.1.2 --repo "$GITHUB_REPOSITORY" --json isDraft,assets \
+            --jq 'select(.isDraft == false) | .assets[].name' | grep -x 'SATS_Testbed_v0.1.2_Windows_x64.zip'; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: steps.release.outputs.published == 'false'
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        if: steps.release.outputs.published == 'false'
         with:
           python-version: '3.12'
       - name: Obter as dependências do pacote Windows
+        if: steps.release.outputs.published == 'false'
         shell: bash
         run: |
           set -euo pipefail
@@ -51,12 +65,14 @@ jobs:
           SUMS
           python -m pip install --no-index --no-deps ziglang-*.whl
       - name: Gerar e verificar o ZIP
+        if: steps.release.outputs.published == 'false'
         run: |
           test "$(python -c 'from sats_testbed import VERSION; print(VERSION)')" = 0.1.2
           zig_exe="$(python -c 'from pathlib import Path; import ziglang; print(Path(ziglang.__file__).with_name("zig"))')"
           python packaging/build_windows.py --zig "$zig_exe" --wheels pacote --sources pacote \
             --output dist/SATS_Testbed_v0.1.2_Windows_x64.zip
       - name: Publicar o release no GitHub
+        if: steps.release.outputs.published == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -79,3 +95,23 @@ jobs:
           gh release create v0.1.2 dist/SATS_Testbed_v0.1.2_Windows_x64.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SATS Testbed v0.1.2" \
             --notes-file /tmp/sats-release-notes.md
+
+  milestone:
+    needs: windows
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Encerrar a milestone v0.1.2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v0.1.2 --repo "$GITHUB_REPOSITORY" --json isDraft,assets \
+            --jq 'select(.isDraft == false) | .assets[].name' | grep -x 'SATS_Testbed_v0.1.2_Windows_x64.zip'
+          endpoint="repos/$GITHUB_REPOSITORY/milestones/2"
+          test "$(gh api "$endpoint" --jq '.title')" = v0.1.2
+          test "$(gh api "$endpoint" --jq '.open_issues')" = 0
+          if [ "$(gh api "$endpoint" --jq '.state')" = open ]; then
+            gh api --method PATCH "$endpoint" --raw-field state=closed --jq '.state'
+          fi
