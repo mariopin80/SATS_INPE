@@ -5,24 +5,29 @@ import os
 import sys
 import tempfile
 import traceback
+from collections import Counter
 from pathlib import Path
 
-from PySide6.QtCore import QLibraryInfo, QSignalBlocker, QTranslator, Qt, QUrl
+from PySide6.QtCore import QLibraryInfo, QSignalBlocker, QSize, QTranslator, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QFont, QIcon, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QDialog, QFrame, QInputDialog,
+    QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QInputDialog,
     QLineEdit, QMainWindow, QMessageBox, QScrollArea, QStackedWidget, QWidget,
 )
 
 from . import VERSION
 from .access import project_lock
 from .dialogs import Editor, ImportDialog, RunDialog
+from .i18n import DEFAULT_LANGUAGE, LANGUAGES, set_language, tr
 from .serial_monitor import Monitor, device_options, export_log
 from .storage import (
-    ASSETS, KINDS, LINEAGE, PHASES, ROLES, Store, artifact_label,
-    default_data_dir, label, local_date, relative_file,
+    ASSETS, DEFAULT_BENCH_TITLE, KINDS, LINEAGE, PHASES, ROLES, VERDICTS, Store,
+    artifact_label, default_data_dir, folder_name, label, local_date, relative_file,
 )
-from .widgets import SerialPanel, box, button, card, combo, fill_combo, fill_table, new_table, selected_id, symbol, text
+from .widgets import (
+    SerialPanel, box, button, card, combo, fill_combo, fill_table, flag, localize,
+    new_table, refresh_language, selected_id, symbol, text,
+)
 
 NAVIGATION = {"files": "Arquivos", "bench": "Bancada", "runs": "Ensaios"}
 
@@ -31,6 +36,10 @@ class Window(QMainWindow):
     def __init__(self, store):
         super().__init__()
         self.store = store
+        self.translator = QTranslator(self)
+        translations = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+        self.translator.load("qtbase_pt_BR", translations)
+        self._set_locale(store.settings.get("language", DEFAULT_LANGUAGE))
         self.project = None
         self.current_run = None
         self.port_list = []
@@ -75,7 +84,7 @@ class Window(QMainWindow):
     def _header(self):
         bar = box(spacing=14, margins=(22, 10, 25, 10))
         logo = text()
-        logo.setAccessibleName("Logomarca do INPE")
+        localize(logo, accessibleName="Logomarca do INPE")
         logo.setPixmap(QPixmap(str(ASSETS / "inpe.png")).scaled(
             53, 47, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         bar.addWidget(logo)
@@ -95,7 +104,7 @@ class Window(QMainWindow):
         bar.addWidget(text("Projeto ativo", "fieldLabel"))
         self.project_pick = combo([])
         self.project_pick.setMinimumWidth(178)
-        self.project_pick.setAccessibleName("Projeto ativo")
+        localize(self.project_pick, accessibleName="Projeto ativo")
         self.project_pick.currentIndexChanged.connect(self._project_changed)
         bar.addWidget(self.project_pick)
         bar.addWidget(button("+  Novo projeto", self.new_project))
@@ -115,7 +124,7 @@ class Window(QMainWindow):
             control = button(title, lambda _, k=key: self.go(k), "nav")
             control.setCheckable(True)
             control.setIcon(QIcon(symbol(key)))
-            control.setAccessibleName(title)
+            localize(control, accessibleName=title)
             self.nav_group.addButton(control)
             self.nav[key] = control
             rail.addWidget(control)
@@ -125,6 +134,23 @@ class Window(QMainWindow):
         footer = text("●  Ambiente local", "railFoot")
         footer.setContentsMargins(8, 10, 0, 2)
         rail.addWidget(footer)
+        actions = box(spacing=6, margins=(8, 0, 0, 0))
+        self.language_group = QButtonGroup(self)
+        self.language_buttons = {}
+        for language, caption in LANGUAGES.items():
+            control = button("", lambda _, code=language: self.change_language(code), "language")
+            control.setCheckable(True)
+            control.setChecked(language == self.language)
+            control.setIcon(QIcon(flag(language)))
+            control.setIconSize(QSize(24, 16))
+            control.setFixedSize(38, 27)
+            control.setToolTip(caption)
+            control.setAccessibleName(caption)
+            self.language_group.addButton(control)
+            self.language_buttons[language] = control
+            actions.addWidget(control)
+        actions.addStretch()
+        rail.addLayout(actions)
         frame = card(rail, "rail")
         frame.setFixedWidth(198)
         return frame
@@ -183,16 +209,16 @@ class Window(QMainWindow):
         page, layout = self._layout_page()
         head, _ = self._heading("MATERIAIS DO PROJETO", "Arquivos",
                                 button("Abrir pasta do projeto", self.open_project_folder),
+                                button("Exportar projeto (.zip)", self.export_project),
                                 button("+  Importar arquivos", self.import_files, "primary"))
         layout.addLayout(head)
         top = box(spacing=9)
-        self.artifact_filter = combo([("Todos os tipos", ""), *[(title, key) for key, title in KINDS.items()]])
-        self.artifact_filter.setAccessibleName("Tipo de artefato")
+        self.artifact_filter = combo(self._artifact_types())
+        localize(self.artifact_filter, accessibleName="Tipo de artefato")
         self.artifact_filter.currentIndexChanged.connect(self._file_filter_changed)
         self.file_search = QLineEdit()
-        self.file_search.setPlaceholderText("Buscar arquivo, componente ou revisão")
+        localize(self.file_search, placeholderText="Buscar arquivo, componente ou revisão", accessibleName="Buscar arquivos")
         self.file_search.setClearButtonEnabled(True)
-        self.file_search.setAccessibleName("Buscar arquivos")
         self.file_search.textChanged.connect(self.render_files)
         self.file_count = text("", "smallMuted")
         top.addWidget(self.artifact_filter)
@@ -200,7 +226,7 @@ class Window(QMainWindow):
         top.addStretch()
         top.addWidget(self.file_count)
         self.file_table = new_table(["Arquivo", "Tipo", "Componente", "Revisão", "Pasta no projeto"], [0, 130, 104, 100, 0])
-        self.file_table.setAccessibleName("Índice de arquivos do projeto")
+        localize(self.file_table, accessibleName="Índice de arquivos do projeto")
         self.file_table.itemSelectionChanged.connect(self._file_details)
         self.file_table.doubleClicked.connect(self.open_artifact)
         layout.addLayout(top)
@@ -233,7 +259,7 @@ class Window(QMainWindow):
         runbar.addWidget(self.mode_badge)
         runbar.addWidget(text("Execução ativa", "fieldLabel"))
         self.run_pick = combo([])
-        self.run_pick.setAccessibleName("Execução ativa")
+        localize(self.run_pick, accessibleName="Execução ativa")
         self.run_pick.setMaximumWidth(520)
         self.run_pick.currentIndexChanged.connect(self._run_changed)
         runbar.addWidget(self.run_pick, 1)
@@ -280,9 +306,9 @@ class Window(QMainWindow):
                                 button("+  Nova execução", self.new_run, "primary"))
         layout.addLayout(head)
         filters = box()
-        filters.addWidget(text("Fase", "fieldLabel"))
-        self.phase_filter = combo([("Todas", ""), *[(phase, phase) for phase in PHASES]])
-        self.phase_filter.setAccessibleName("Filtrar fase")
+        filters.addWidget(text("Fase das execuções", "fieldLabel"))
+        self.phase_filter = combo(self._phases())
+        localize(self.phase_filter, accessibleName="Filtrar fase das execuções")
         self.phase_filter.currentIndexChanged.connect(self.render_runs)
         filters.addWidget(self.phase_filter)
         filters.addStretch()
@@ -290,13 +316,13 @@ class Window(QMainWindow):
         filters.addWidget(self.run_count)
         layout.addLayout(filters)
         self.run_table = new_table(["Caso de teste", "Fase", "Fonte", "Registros", "Criado em"], [0, 68, 130, 90, 130])
-        self.run_table.setAccessibleName("Execuções do projeto")
+        localize(self.run_table, accessibleName="Execuções do projeto")
         self.run_table.itemSelectionChanged.connect(self._run_details)
         self.run_table.doubleClicked.connect(self.open_selected_run)
         layout.addWidget(self.run_table, 3)
         controls = box()
         controls.addWidget(button("Abrir na bancada", self.open_selected_run))
-        controls.addWidget(button("Vincular revisões", self.edit_run))
+        controls.addWidget(button("Editar ensaio", self.edit_run))
         controls.addWidget(button("Ver logs", self.show_run_logs))
         controls.addWidget(button("Importar log", lambda: self.import_files("log")))
         controls.addStretch()
@@ -307,11 +333,51 @@ class Window(QMainWindow):
         layout.addWidget(self.run_info)
         layout.addWidget(text("Roteiros do projeto", "sectionTitle"))
         self.script_table = new_table(["Roteiro", "Fase", "Caso de teste"], [0, 72, 0])
-        self.script_table.setAccessibleName("Roteiros de teste")
+        localize(self.script_table, accessibleName="Roteiros de teste")
         self.script_table.setMinimumHeight(110)
         self.script_table.doubleClicked.connect(self.open_script)
         layout.addWidget(self.script_table, 2)
         return page
+
+    @staticmethod
+    def _artifact_types():
+        return [(tr("Todos os tipos"), ""), *[(tr(title), key) for key, title in KINDS.items()]]
+
+    @staticmethod
+    def _phases():
+        return [(tr("Todas"), ""), *[(phase, phase) for phase in PHASES]]
+
+    def _set_locale(self, language):
+        self.language = set_language(language)
+        app = QApplication.instance()
+        app.removeTranslator(self.translator)
+        if self.language == DEFAULT_LANGUAGE and not self.translator.isEmpty():
+            app.installTranslator(self.translator)
+
+    def change_language(self, language):
+        if language == self.language:
+            return
+        try:
+            self.store.set_language(language)
+        except OSError as error:
+            self.language_buttons[self.language].setChecked(True)
+            QMessageBox.warning(self, "SATS Testbed", str(error))
+            return
+        self._set_locale(language)
+        self.language_buttons[self.language].setChecked(True)
+        for widget in self.findChildren(QWidget):
+            refresh_language(widget)
+        fill_combo(self.artifact_filter, self._artifact_types(), self.artifact_filter.currentData())
+        fill_combo(self.phase_filter, self._phases(), self.phase_filter.currentData())
+        self._list_projects()
+        for panel in self.panels.values():
+            panel.retranslate(self.port_list)
+        if self.project:
+            self._bench_labels()
+            self._list_runs()
+            self.render_files()
+            self.render_runs()
+        self.statusBar().clearMessage()
 
     def _act(self, action):
         try:
@@ -332,9 +398,18 @@ class Window(QMainWindow):
             self.render_runs()
 
     def _list_projects(self):
-        pairs = [(item["name"], item["id"]) for item in self.store.sorted_projects()]
+        projects = self.store.sorted_projects()
+        counts = Counter(project["name"].casefold() for project in projects)
+        pairs = []
+        for project in projects:
+            name = project["name"]
+            if counts[name.casefold()] > 1:
+                folder = self.store.project_dir(project).name
+                if folder != name:
+                    name += f" · {folder}"
+            pairs.append((name, project["id"]))
         value = self.project["id"] if self.project else self.store.settings.get("active")
-        fill_combo(self.project_pick, pairs or [("Nenhum projeto", "")], value)
+        fill_combo(self.project_pick, pairs or [(tr("Nenhum projeto"), "")], value)
         self.project_pick.setEnabled(bool(pairs))
         for nav in self.nav.values():
             nav.setEnabled(bool(pairs))
@@ -342,7 +417,7 @@ class Window(QMainWindow):
     def _confirm_switch(self, message):
         if not self.monitor.panels:
             return True
-        return QMessageBox.question(self, "Monitores seriais", message,
+        return QMessageBox.question(self, tr("Monitores seriais"), tr(message),
                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                     QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes
 
@@ -376,8 +451,8 @@ class Window(QMainWindow):
         dialog = Editor(self, "Novo projeto", "Criar projeto")
         name = QLineEdit()
         name.setMaxLength(80)
-        name.setPlaceholderText("Nome da missão ou do experimento")
-        dialog.form.addRow("Nome do projeto", name)
+        name.setPlaceholderText(tr("Nome da missão ou do experimento"))
+        dialog.add_field("Nome do projeto", name)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         if self._confirm_switch("Criar projeto e desconectar os monitores?"):
@@ -394,22 +469,26 @@ class Window(QMainWindow):
     def show_context(self, project, run):
         history = self.monitor.attach(self.store, project, run)
         self.project, self.current_run = project, run
-        self.bench_title.setText(project["title"])
+        self._bench_labels()
+        self._list_runs()
+        self.refresh_ports(announce=False)
+        for role, panel in self.panels.items():
+            panel.settings_from(project["panels"][role], self.port_list, run["mode"] == "sim")
+            panel.set_events(history)
+
+    def _bench_labels(self):
+        title = self.project["title"]
+        self.bench_title.setText(tr(title) if title == DEFAULT_BENCH_TITLE else title)
+        run = self.current_run
         virtual = run["mode"] == "sim"
-        self.mode_badge.setText("Simulação" if virtual else "Portas seriais")
+        self.mode_badge.setText(tr("Simulação" if virtual else "Portas seriais"))
         self.mode_badge.setProperty("simulation", virtual)
         self.mode_badge.style().unpolish(self.mode_badge)
         self.mode_badge.style().polish(self.mode_badge)
         self.demo_banner.setVisible(virtual)
-        self.demo_connect.setEnabled(True)
-        self.demo_connect.setText("Conectar simulação")
-        self.bench_note.setText("Eventos simulados registrados pelo relógio do computador." if virtual
-                                else "Os timestamps seguem o relógio do computador.")
-        self._list_runs()
-        self.refresh_ports(announce=False)
-        for role, panel in self.panels.items():
-            panel.settings_from(project["panels"][role], self.port_list, virtual)
-            panel.set_events(history)
+        self._update_simulation_label()
+        self.bench_note.setText(tr("Eventos simulados registrados pelo relógio do computador." if virtual
+                                   else "Os timestamps seguem o relógio do computador."))
 
     def _list_runs(self):
         options = [(f"{item['phase']} · {item['case']} · {local_date(item['created'])}", item["id"])
@@ -420,26 +499,30 @@ class Window(QMainWindow):
         try:
             self.port_list = device_options()
         except (OSError, ValueError) as error:
-            self.statusBar().showMessage(f"Não foi possível listar as portas: {error}", 8000)
+            self.statusBar().showMessage(tr("Não foi possível listar as portas: {error}", error=error), 8000)
             return
         if self.project:
             for panel in self.panels.values():
                 if panel.config:
                     panel.refresh_ports(self.port_list)
         if announce:
-            message = f"{len(self.port_list)} porta(s) disponível(is)." if self.port_list else "Nenhuma porta serial detectada."
+            count = len(self.port_list)
+            if count > 1:
+                message = tr("{count} portas seriais disponíveis.", count=count)
+            else:
+                message = tr("Uma porta serial disponível." if count else "Nenhuma porta serial detectada.")
             self.statusBar().showMessage(message, 5000)
 
     def edit_bench(self):
         dialog = Editor(self, "Editar bancada")
         title = QLineEdit(self.project["title"])
         title.setMaxLength(100)
-        dialog.form.addRow("Título da bancada", title)
+        dialog.add_field("Título da bancada", title)
         fields = {}
         for role, caption in ROLES.items():
             field = QLineEdit(self.project["panels"][role]["name"])
             field.setMaxLength(48)
-            dialog.form.addRow(f"Nome do painel · {caption}", field)
+            dialog.form.addRow(tr("Nome do painel · {role}", role=tr(caption)), field)
             fields[role] = field
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -459,9 +542,9 @@ class Window(QMainWindow):
                 for role in old_names:
                     self.project["panels"][role]["name"] = old_names[role]
                 raise
-            self.bench_title.setText(new_title)
-            for role, name in names.items():
-                self.panels[role].name.setText(name)
+            self._bench_labels()
+            for panel in self.panels.values():
+                panel.update_name()
         self._act(save)
 
     def save_panel(self, role):
@@ -477,7 +560,7 @@ class Window(QMainWindow):
             self.store.save(self.project)
         except OSError as error:
             config.update(before)
-            self.statusBar().showMessage(f"Falha ao salvar a configuração do painel: {error}", 10000)
+            self.statusBar().showMessage(tr("Falha ao salvar a configuração do painel: {error}", error=error), 10000)
 
     def toggle_panel(self, role):
         if self.monitor.state(role) == "idle":
@@ -502,8 +585,11 @@ class Window(QMainWindow):
 
     def _panel_state(self, role, state):
         self.panels[role].set_state(state)
+        self._update_simulation_label()
+
+    def _update_simulation_label(self):
         ready = all(self.monitor.state(r) == "connected" for r in ROLES)
-        self.demo_connect.setText("Simulação conectada" if ready else "Conectar simulação")
+        self.demo_connect.setText(tr("Simulação conectada" if ready else "Conectar simulação"))
         self.demo_connect.setEnabled(not ready)
 
     def _serial_event(self, event):
@@ -512,7 +598,7 @@ class Window(QMainWindow):
     def save_log(self, role):
         base = self.current_run["phase"].lower()
         default = base + ("-combinado.txt" if role == "both" else f"-{role}.txt")
-        value, accepted = QInputDialog.getText(self, "Salvar log", "Nome do arquivo", text=default)
+        value, accepted = QInputDialog.getText(self, tr("Salvar log"), tr("Nome do arquivo"), text=default)
         if not accepted:
             return
 
@@ -521,7 +607,7 @@ class Window(QMainWindow):
             if not name.lower().endswith(".txt"):
                 name += ".txt"
             if len(relative_file(name).parts) != 1:
-                raise ValueError("Informe somente o nome do arquivo.")
+                raise ValueError(tr("Informe somente o nome do arquivo."))
             with tempfile.TemporaryDirectory(prefix="sats-log-") as tmp:
                 target = Path(tmp) / name
                 export_log(self.store, self.project, self.current_run, target, role)
@@ -531,7 +617,7 @@ class Window(QMainWindow):
                 )
             self.render_files()
             self.render_runs()
-            self.statusBar().showMessage(f"Log salvo na execução: {name}", 8000)
+            self.statusBar().showMessage(tr("Log salvo na execução: {name}", name=name), 8000)
         self._act(save)
 
     def _file_filter_changed(self, _):
@@ -548,15 +634,15 @@ class Window(QMainWindow):
             if kind and item["kind"] != kind or self.log_run_filter and item.get("run") != self.log_run_filter:
                 continue
             loc = self.store.artifact_dir(self.project, item).relative_to(self.store.project_dir(self.project))
-            fields = (item["name"], KINDS[item["kind"]], ROLES.get(item.get("role"), "Compartilhado"),
+            fields = (item["name"], tr(KINDS[item["kind"]]), tr(ROLES.get(item.get("role"), "Compartilhado")),
                       item.get("revision") or "—", loc.as_posix())
             if not word or word in " ".join(fields).casefold():
                 rows.append((item["id"], fields))
         previous = selected_id(self.file_table)
         fill_table(self.file_table, rows, previous)
-        caption = f"{len(rows)} {'arquivo' if len(rows) == 1 else 'arquivos'}"
+        caption = tr("{count} arquivo" if len(rows) == 1 else "{count} arquivos", count=len(rows))
         if self.log_run_filter:
-            caption += " · execução filtrada"
+            caption += tr(" · execução filtrada")
         self.file_count.setText(caption)
         self._file_details()
 
@@ -566,15 +652,15 @@ class Window(QMainWindow):
         self.file_location.setEnabled(bool(item))
         self.file_link.setEnabled(bool(item) and item["kind"] in LINEAGE[1:])
         if not item:
-            self.file_info.setText("Nenhum arquivo nesta seleção.")
+            self.file_info.setText(tr("Nenhum arquivo nesta seleção."))
             return
         names = item["files"]
-        files = ", ".join(names[:3]) + (f" e mais {len(names) - 3}" if len(names) > 3 else "")
+        files = ", ".join(names[:3]) + (tr(" e mais {count}", count=len(names) - 3) if len(names) > 3 else "")
         linked = self.store.artifact(self.project, item.get("source"))
-        origin = f" · Origem: {artifact_label(linked)}" if linked else ""
+        origin = tr(" · Origem: {name}", name=artifact_label(linked)) if linked else ""
         run = self.store.run(self.project, item.get("run")) if item.get("run") else None
         case = f" · {run['phase']} · {run['case']}" if run else ""
-        detail = f"{item['detail']} · " if item.get("detail") else ""
+        detail = f"{tr(item['detail'])} · " if item.get("detail") else ""
         self.file_info.setText(detail + files + origin + case + "\nSHA-256 " + item["sha256"])
 
     def edit_origin(self):
@@ -585,9 +671,9 @@ class Window(QMainWindow):
         options = [(artifact_label(source), source["id"]) for source in reversed(self.project["artifacts"])
                    if source["kind"] == previous and source.get("role") in (None, "", item.get("role"))]
         dialog = Editor(self, "Vincular origem")
-        field = combo([("Não informado", ""), *options], item.get("source"))
+        field = combo([(tr("Não informado"), ""), *options], item.get("source"))
         dialog.form.addRow(text(artifact_label(item), "muted"))
-        dialog.form.addRow(KINDS[previous], field)
+        dialog.add_field(KINDS[previous], field)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self._act(lambda: self.store.set_source(self.project, item, field.currentData()))
             self.render_files()
@@ -601,15 +687,37 @@ class Window(QMainWindow):
             self.log_run_filter = None
             self.render_files()
             self.render_runs()
-            self.statusBar().showMessage("Artefato importado e indexado.", 6000)
+            self.statusBar().showMessage(tr("Artefato importado e indexado."), 6000)
 
     @staticmethod
     def _open_path(path):
         if not path.exists() or not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
-            raise ValueError(f"Não foi possível abrir {path.name}.")
+            raise ValueError(tr("Não foi possível abrir {name}.", name=path.name))
 
     def open_project_folder(self):
         self._act(lambda: self._open_path(self.store.project_dir(self.project)))
+
+    def export_project(self):
+        name = folder_name(self.project["name"], "SATS") + ".zip"
+        title = tr("Exportar projeto (.zip)")
+        target, _ = QFileDialog.getSaveFileName(self, title, str(Path.home() / name), tr("Arquivo ZIP (*.zip)"),
+                                                options=QFileDialog.Option.DontUseNativeDialog)
+        if not target:
+            return
+        if not target.lower().endswith(".zip"):
+            target += ".zip"
+            if Path(target).exists() and QMessageBox.question(
+                self, title, tr("Substituir o ZIP existente?"),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+
+        def save():
+            self.store.export_project(self.project, target)
+            self.statusBar().showMessage(tr("Projeto exportado: {name}", name=target), 10000)
+
+        self._act(save)
 
     def _open_item(self, identifier, folder=False):
         item = self.store.artifact(self.project, identifier)
@@ -636,13 +744,14 @@ class Window(QMainWindow):
 
         def create():
             self.monitor.stop_all()
-            run = self.store.save_run(self.project, *dialog.values())
+            run = self.store.save_run(self.project, *dialog.values(), verification=dialog.verification_values())
             self.show_context(self.project, run)
             self.go("bench")
         self._act(create)
 
     def _selected_run(self):
-        return self.store.run(self.project, selected_id(self.run_table)) if self.project else None
+        run_id = selected_id(self.run_table)
+        return self.store.run(self.project, run_id) if self.project and run_id else None
 
     def edit_run(self):
         item = self._selected_run()
@@ -650,7 +759,8 @@ class Window(QMainWindow):
             return
         dialog = RunDialog(self, self.store, self.project, item, editing=True)
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            self._act(lambda: self.store.save_run(self.project, *dialog.values(), run=item))
+            self._act(lambda: self.store.save_run(self.project, *dialog.values(), run=item,
+                                                  verification=dialog.verification_values()))
             self.render_runs()
 
     def _run_changed(self, _):
@@ -690,33 +800,40 @@ class Window(QMainWindow):
             return
         phase = self.phase_filter.currentData()
         records = [r for r in reversed(self.project["runs"]) if not phase or r["phase"] == phase]
-        self.run_count.setText(f"{len(records)} {'execução' if len(records) == 1 else 'execuções'}")
+        self.run_count.setText(tr("{count} execução" if len(records) == 1 else "{count} execuções", count=len(records)))
         log_counts = {}
         for item in self.project["artifacts"]:
             if item["kind"] == "log":
                 run_id = item.get("run")
                 log_counts[run_id] = log_counts.get(run_id, 0) + 1
-        rows = [(item["id"], (item["case"] + (" · Ativa" if item is self.current_run else ""), item["phase"],
-                              "Simulação" if item["mode"] == "sim" else "Portas seriais",
+        rows = [(item["id"], (item["case"] + (tr(" · Ativa") if item is self.current_run else ""), item["phase"],
+                              tr("Simulação" if item["mode"] == "sim" else "Portas seriais"),
                               str(log_counts.get(item["id"], 0)), local_date(item["created"])))
                 for item in records]
         fill_table(self.run_table, rows, selected_id(self.run_table) or self.current_run["id"])
         scripts = [(item["id"], (item["name"], item["phase"], item["case"]))
                    for item in reversed(self.project["artifacts"])
-                   if item["kind"] == "script" and (not phase or item["phase"] == phase)]
+                   if item["kind"] == "script"]
         fill_table(self.script_table, scripts, selected_id(self.script_table))
         self._run_details()
 
     def _run_details(self):
         item = self._selected_run()
         if not item:
-            self.run_info.setText("Nenhuma execução nesta fase.")
+            self.run_info.setText(tr("Nenhuma execução nesta fase."))
             return
         summaries = []
         for role, revisions in self.store.revisions_for_run(item).items():
-            labels = [f"{KINDS[kind]} {self.store.artifact(self.project, revisions[kind])['revision']}"
+            labels = [f"{tr(KINDS[kind])} {self.store.artifact(self.project, revisions[kind])['revision']}"
                       for kind in LINEAGE if kind in revisions and self.store.artifact(self.project, revisions[kind])]
-            summaries.append(f"{ROLES[role]} — " + (" · ".join(labels) if labels else "Revisões não informadas"))
+            summaries.append(f"{tr(ROLES[role])} — " + (" · ".join(labels) if labels else tr("Revisões não informadas")))
+        verification = item.get("verification", {})
+        for caption, key in (("ID do requisito", "requirement"), ("Resultado esperado", "expected"),
+                             ("Resultado observado", "observed"), ("Veredito", "verdict")):
+            value = verification.get(key, "")
+            if key == "verdict":
+                value = tr(VERDICTS.get(value, VERDICTS[""]))
+            summaries.append(f"{tr(caption)} — {value or '—'}")
         self.run_info.setText("\n".join(summaries))
 
     def show_run_logs(self):
@@ -735,6 +852,7 @@ class Window(QMainWindow):
             self.statusBar().showMessage(str(error), 8000)
             event.ignore()
             return
+        QApplication.instance().removeTranslator(self.translator)
         super().closeEvent(event)
 
 
@@ -750,10 +868,6 @@ def main(argv=None):
     app.setFont(QFont("Segoe UI" if os.name == "nt" else "DejaVu Sans", 9))
     sheet = (ASSETS / "style.qss").read_text(encoding="utf-8")
     app.setStyleSheet(sheet.replace("$ASSETS", ASSETS.resolve().as_posix()))
-    translator = QTranslator(app)
-    qt_translations = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
-    if translator.load("qtbase_pt_BR", qt_translations):
-        app.installTranslator(translator)
     try:
         args.data_dir.mkdir(parents=True, exist_ok=True)
         with project_lock(args.data_dir / "sats.lock"):

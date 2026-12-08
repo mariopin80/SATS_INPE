@@ -3,8 +3,8 @@
 import base64
 from collections import deque
 
-from PySide6.QtCore import QSignalBlocker, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFontDatabase, QPainter, QPen, QPixmap, QTextCharFormat, QTextCursor
+from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFontDatabase, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QTableWidget,
@@ -12,13 +12,29 @@ from PySide6.QtWidgets import (
 )
 
 from .serial_monitor import BAUD_RATES, Framer, describe_bytes
+from .i18n import tr
 from .storage import ROLES
 
 ALIGN_CENTER = Qt.AlignmentFlag.AlignCenter
 
 
+def localize(widget, **strings):
+    widget.setProperty("satsStrings", {**(widget.property("satsStrings") or {}), **strings})
+    refresh_language(widget)
+
+
+def refresh_language(widget):
+    for name, source in (widget.property("satsStrings") or {}).items():
+        widget.setProperty(name, tr(source))
+    headers = widget.property("satsHeaders")
+    if headers:
+        widget.setHorizontalHeaderLabels([tr(header) for header in headers])
+
+
 def text(value="", style=None):
-    widget = QLabel(value)
+    widget = QLabel()
+    if value:
+        localize(widget, text=value)
     widget.setTextFormat(Qt.TextFormat.PlainText)
     if style:
         widget.setObjectName(style)
@@ -26,7 +42,9 @@ def text(value="", style=None):
 
 
 def button(value, callback=None, style="secondary"):
-    widget = QPushButton(value)
+    widget = QPushButton()
+    if value:
+        localize(widget, text=value)
     widget.setProperty("variant", style)
     widget.setCursor(Qt.CursorShape.PointingHandCursor)
     if callback:
@@ -68,7 +86,8 @@ def fill_combo(widget, options, value=None):
 
 def new_table(headers, sizes):
     table = QTableWidget(0, len(headers))
-    table.setHorizontalHeaderLabels(headers)
+    table.setProperty("satsHeaders", headers)
+    refresh_language(table)
     table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -114,10 +133,47 @@ def labeled(caption, control):
     layout = box(vertical=True, spacing=4)
     label = text(caption, "fieldLabel")
     label.setBuddy(control)
-    control.setAccessibleName(caption)
+    localize(control, accessibleName=caption)
     layout.addWidget(label)
     layout.addWidget(control)
     return layout
+
+
+def flag(language):
+    pixmap = QPixmap(48, 32)
+    pixmap.setDevicePixelRatio(2)
+    pixmap.fill(QColor("#009739" if language == "pt-BR" else "#012169"))
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    if language == "pt-BR":
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#ffdf00"))
+        painter.drawPolygon(QPolygonF([QPointF(2, 8), QPointF(12, 1.6), QPointF(22, 8), QPointF(12, 14.4)]))
+        globe = QPainterPath()
+        globe.addEllipse(QRectF(7.5, 3.5, 9, 9))
+        painter.fillPath(globe, QColor("#002776"))
+        painter.setClipPath(globe)
+        stripe = QPainterPath(QPointF(6.8, 6.2))
+        stripe.quadTo(12.5, 5.8, 17.1, 10.1)
+        painter.setPen(QPen(QColor("white"), 1.15))
+        painter.drawPath(stripe)
+        painter.setPen(QPen(QColor("white"), 0.45))
+        for x, y in ((9, 8), (11.5, 9.2), (11, 10.4), (13.1, 10.8), (14.8, 11), (13.8, 6.5)):
+            painter.drawPoint(QPointF(x, y))
+    else:
+        painter.setPen(QPen(QColor("white"), 3.5))
+        painter.drawLine(QPointF(0, 0), QPointF(24, 16))
+        painter.drawLine(QPointF(0, 16), QPointF(24, 0))
+        painter.setPen(QPen(QColor("#c8102e"), 1.4))
+        for start, end in (((0, -0.8), (12, 7.2)), ((12, 8.8), (24, 16.8)),
+                           ((0, 16.8), (12, 8.8)), ((12, 7.2), (24, -0.8))):
+            painter.drawLine(QPointF(*start), QPointF(*end))
+        for colour, width in (("white", 5.1), ("#c8102e", 2.9)):
+            painter.setPen(QPen(QColor(colour), width))
+            painter.drawLine(QPointF(12, 0), QPointF(12, 16))
+            painter.drawLine(QPointF(0, 8), QPointF(24, 8))
+    painter.end()
+    return pixmap
 
 
 def symbol(kind, color="#a6c7e4", size=18):
@@ -128,7 +184,6 @@ def symbol(kind, color="#a6c7e4", size=18):
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.scale(size/18, size/18)
     painter.setPen(QPen(QColor(color), 1.25))
-    from PySide6.QtCore import QRectF
     if kind == "files":
         painter.drawRoundedRect(QRectF(2, 6, 14, 9), 1.4, 1.4)
         painter.drawLine(3, 6, 3, 3)
@@ -177,7 +232,7 @@ class SerialPanel(QFrame):
         chip.setFixedSize(36, 32)
         head.addWidget(chip)
         name_box = box(vertical=True, spacing=1)
-        self.name = text(ROLES[role], "panelName")
+        self.name = text("", "panelName")
         sub = text("Computador de bordo" if role == "obc" else "Carga útil", "smallMuted")
         name_box.addWidget(self.name)
         name_box.addWidget(sub)
@@ -198,12 +253,13 @@ class SerialPanel(QFrame):
 
         options = box(spacing=7)
         self.timestamp = QCheckBox("Timestamp")
-        self.lines = QCheckBox("Uma linha por mensagem")
+        self.lines = QCheckBox()
+        localize(self.lines, text="Uma linha por mensagem")
         self.reset_button = button("Reset", self.reset.emit, "subtle")
         clear_button = button("Limpar", self.clear, "subtle")
         log_button = button("↓  Log", self.save_log.emit, "subtle")
-        self.reset_button.setToolTip("Fecha e reabre apenas a porta deste monitor.")
-        clear_button.setToolTip("Limpa a tela e mantém a captura do ensaio.")
+        localize(self.reset_button, toolTip="Fecha e reabre apenas a porta deste monitor.")
+        localize(clear_button, toolTip="Limpa a tela e mantém a captura do ensaio.")
         for control in (self.timestamp, self.lines, self.reset_button, clear_button, log_button):
             control.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         options.addWidget(self.timestamp)
@@ -224,8 +280,7 @@ class SerialPanel(QFrame):
         self.output = QPlainTextEdit()
         self.output.setObjectName("serialOutput")
         self.output.setReadOnly(True)
-        self.output.setAccessibleName(f"Console serial {ROLES[role]}")
-        self.output.setPlaceholderText("Aguardando conexão")
+        localize(self.output, placeholderText="Aguardando conexão")
         self.output.setUndoRedoEnabled(False)
         self.output.setMaximumBlockCount(1000)
         mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
@@ -237,9 +292,9 @@ class SerialPanel(QFrame):
 
         sendbox = box(spacing=8)
         self.command = QLineEdit()
-        self.command.setPlaceholderText("Digite um comando")
+        localize(self.command, placeholderText="Digite um comando")
         self.command.setMaxLength(4096)
-        self.ending = combo([("Nenhum", "none"), ("LF", "lf"), ("CR", "cr"), ("CR + LF", "crlf")], "none")
+        self.ending = combo([(tr("Nenhum"), "none"), ("LF", "lf"), ("CR", "cr"), ("CR + LF", "crlf")], "none")
         self.send_button = button("Enviar  ↵", self._send)
         self.command.returnPressed.connect(self._send)
         sendbox.addLayout(labeled("Comando", self.command), 5)
@@ -250,6 +305,7 @@ class SerialPanel(QFrame):
             selector.currentIndexChanged.connect(self._changed)
         for check in (self.timestamp, self.lines):
             check.toggled.connect(self._view_changed)
+        self.retranslate([])
 
     def _send(self):
         self.send.emit(self.command.text(), self.ending.currentData() or "none")
@@ -265,7 +321,7 @@ class SerialPanel(QFrame):
     def settings_from(self, config, ports, virtual):
         self.config = config
         self.virtual = virtual
-        self.name.setText(config["name"])
+        self.update_name()
         self.refresh_ports(ports)
         with QSignalBlocker(self.baud), QSignalBlocker(self.timestamp), QSignalBlocker(self.lines), QSignalBlocker(self.ending):
             self.baud.setCurrentIndex(max(0, self.baud.findData(config.get("baud", 115200))))
@@ -273,8 +329,22 @@ class SerialPanel(QFrame):
             self.lines.setChecked(config.get("lines", True))
             self.ending.setCurrentIndex(max(0, self.ending.findData(config.get("ending", "none"))))
         self.command.clear()
-        self.output.setPlaceholderText("Aguardando conexão")
+        localize(self.output, placeholderText="Aguardando conexão")
         self.set_state("idle")
+
+    def update_name(self):
+        default = ROLES[self.role]
+        name = self.config.get("name", default)
+        self.name.setText(tr(default) if name == default else name)
+        self.output.setAccessibleName(tr("Console serial {role}", role=tr(default)))
+
+    def retranslate(self, ports):
+        self.update_name()
+        self.ending.setItemText(0, tr("Nenhum"))
+        self.ending.setItemData(0, tr("Nenhum"), Qt.ItemDataRole.ToolTipRole)
+        self.refresh_ports(ports)
+        self.set_state(self.connection_state)
+        self._update_count()
 
     def refresh_ports(self, ports):
         if self.virtual:
@@ -282,10 +352,10 @@ class SerialPanel(QFrame):
             fill_combo(self.port, [(port, port)], port)
             return
         selected = self.config.get("port", "")
-        options = [("Selecione a porta" if ports else "Nenhuma porta detectada", "")]
+        options = [(tr("Selecione a porta" if ports else "Nenhuma porta detectada"), "")]
         options.extend((port, port) for port, _ in ports)
         if selected and selected not in [port for _, port in options] and not selected.startswith("SIM-"):
-            options.append((selected + " · não detectada", selected))
+            options.append((selected + tr(" · não detectada"), selected))
         fill_combo(self.port, options, selected)
         descriptions = dict(ports)
         for i in range(1, self.port.count()):
@@ -309,14 +379,14 @@ class SerialPanel(QFrame):
             "connected": ("statusOk", "Conectado"), "closing": ("statusWait", "Desconectando"),
         }[state]
         self.status.setObjectName(kind)
-        self.status.setText("●  " + caption)
+        self.status.setText("●  " + tr(caption))
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
         idle = state == "idle"
         self.port.setEnabled(idle and not self.virtual)
         self.baud.setEnabled(idle)
         self.connect_button.setEnabled((idle and bool(self.port.currentData())) or state in ("starting", "connected"))
-        self.connect_button.setText("Conectar" if idle else "Desconectar")
+        self.connect_button.setText(tr("Conectar" if idle else "Desconectar"))
         for control in (self.reset_button, self.send_button, self.command):
             control.setEnabled(state == "connected")
 
@@ -326,7 +396,7 @@ class SerialPanel(QFrame):
 
     def clear(self):
         self.events.clear()
-        self.output.setPlaceholderText("Monitor limpo")
+        localize(self.output, placeholderText="Monitor limpo")
         self.redraw()
 
     def redraw(self):
@@ -344,7 +414,7 @@ class SerialPanel(QFrame):
 
     def _update_count(self):
         count = len(self.events)
-        self.count.setText(f"{count} {'registro' if count == 1 else 'registros'}")
+        self.count.setText(tr("{count} registro" if count == 1 else "{count} registros", count=count))
 
     def _draw(self, event, track_scroll=True):
         if self.output.document().characterCount() > 360000:

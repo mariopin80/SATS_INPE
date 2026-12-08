@@ -6,17 +6,18 @@ from PySide6.QtCore import Qt
 
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout, QLineEdit,
-    QMessageBox, QWidget,
+    QMessageBox, QPlainTextEdit, QWidget,
 )
 
-from .storage import KINDS, LINEAGE, PHASES, ROLES, artifact_label, local_date, source_files
+from .i18n import tr
+from .storage import KINDS, LINEAGE, PHASES, ROLES, VERDICTS, artifact_label, local_date, source_files
 from .widgets import box, button, combo, fill_combo, text
 
 
 class Editor(QDialog):
     def __init__(self, owner, title, accept="Salvar"):
         super().__init__(owner)
-        self.setWindowTitle(title)
+        self.setWindowTitle(tr(title))
         self.setMinimumWidth(550)
         self.content = box(vertical=True, spacing=14, margins=(18, 18, 18, 14))
         self.setLayout(self.content)
@@ -27,12 +28,15 @@ class Editor(QDialog):
         self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self.content.addLayout(self.form)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText(accept)
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr(accept))
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setProperty("variant", "primary")
-        self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("Cancelar"))
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         self.content.addWidget(self.buttons)
+
+    def add_field(self, caption, widget):
+        self.form.addRow(tr(caption), widget)
 
 
 class ImportDialog(Editor):
@@ -41,12 +45,12 @@ class ImportDialog(Editor):
         self.store, self.project = store, project
         self.paths = []
         self.folder = False
-        self.kind = combo([(name, key) for key, name in KINDS.items()], initial_kind)
-        self.role = combo([("Compartilhado", ""), *[(title, role) for role, title in ROLES.items()]])
+        self.kind = combo([(tr(name), key) for key, name in KINDS.items()], initial_kind)
+        self.role = combo([])
         self.display_name = QLineEdit()
-        self.display_name.setPlaceholderText("Usa o nome do arquivo se vazio")
+        self.display_name.setPlaceholderText(tr("Usa o nome do arquivo se vazio"))
         self.revision = QLineEdit()
-        self.revision.setPlaceholderText("Ex. v1.0")
+        self.revision.setPlaceholderText(tr("Ex. v1.0"))
         self.source = combo([])
         self.phase = combo([(p, p) for p in PHASES], active_run["phase"])
         self.case = QLineEdit()
@@ -63,14 +67,10 @@ class ImportDialog(Editor):
         self.chosen.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.hint = text("", "smallMuted")
         self.hint.setWordWrap(True)
-        self.form.addRow("Tipo", self.kind)
-        self.form.addRow("Componente", self.role)
-        self.form.addRow("Nome no projeto", self.display_name)
-        self.form.addRow("Revisão", self.revision)
-        self.form.addRow("Revisão de origem", self.source)
-        self.form.addRow("Fase", self.phase)
-        self.form.addRow("Caso de teste", self.case)
-        self.form.addRow("Execução", self.run)
+        for caption, widget in (("Tipo", self.kind), ("Componente", self.role), ("Nome no projeto", self.display_name),
+                                ("Revisão", self.revision), ("Revisão de origem", self.source), ("Fase", self.phase),
+                                ("Caso de teste", self.case), ("Execução", self.run)):
+            self.add_field(caption, widget)
         self.form.addRow(file_widget)
         self.form.addRow(self.chosen)
         self.form.addRow(self.hint)
@@ -80,11 +80,11 @@ class ImportDialog(Editor):
 
     def _kind_changed(self, _=None):
         self.paths = []
-        self.chosen.setText("Nenhum arquivo selecionado")
+        self.chosen.setText(tr("Nenhum arquivo selecionado"))
         kind = self.kind.currentData()
         mandatory_role = kind in ("create", "code", "sketch")
-        fill_combo(self.role, [(caption, role) for role, caption in ROLES.items()] if mandatory_role else
-                   [("Compartilhado", ""), *[(caption, role) for role, caption in ROLES.items()]],
+        roles = [(tr(caption), role) for role, caption in ROLES.items()]
+        fill_combo(self.role, roles if mandatory_role else [(tr("Compartilhado"), ""), *roles],
                    self.role.currentData())
         self.form.setRowVisible(self.role, kind in LINEAGE)
         self.form.setRowVisible(self.revision, kind in (*LINEAGE, "library"))
@@ -102,7 +102,7 @@ class ImportDialog(Editor):
             "script": "Associe o roteiro à fase e ao caso que ele descreve.",
             "log": "Associe o registro à execução correspondente.",
         }
-        self.hint.setText(hints[kind])
+        self.hint.setText(tr(hints[kind]))
         self._update_sources()
 
     def _update_sources(self, _=None):
@@ -111,26 +111,29 @@ class ImportDialog(Editor):
             previous = LINEAGE[LINEAGE.index(kind) - 1]
             options = [(artifact_label(item), item["id"]) for item in reversed(self.project["artifacts"])
                        if item["kind"] == previous and item.get("role") in (None, "", role)]
-            fill_combo(self.source, [("Não informado", ""), *options], self.source.currentData())
+            fill_combo(self.source, [(tr("Não informado"), ""), *options], self.source.currentData())
 
     def _picked(self, paths, folder=False):
         if paths:
             self.paths = [Path(p) for p in paths]
             self.folder = folder
-            summary = self.paths[0].name if len(paths) == 1 else f"{len(paths)} arquivos selecionados"
+            summary = self.paths[0].name if len(paths) == 1 else tr("{count} arquivos selecionados", count=len(paths))
             self.chosen.setText(summary)
             self.chosen.setToolTip("\n".join(paths))
 
     def pick_files(self):
+        options = QFileDialog.Option.DontUseNativeDialog
         if self.kind.currentData() == "model":
-            path, _ = QFileDialog.getOpenFileName(self, "Selecionar modelo UPPAAL", "", "Modelo UPPAAL (*.xml)")
+            path, _ = QFileDialog.getOpenFileName(self, tr("Selecionar modelo UPPAAL"), "", tr("Modelo UPPAAL (*.xml)"),
+                                                  options=options)
             self._picked([path] if path else [])
         else:
-            paths, _ = QFileDialog.getOpenFileNames(self, "Selecionar arquivos")
+            paths, _ = QFileDialog.getOpenFileNames(self, tr("Selecionar arquivos"), options=options)
             self._picked(paths)
 
     def pick_folder(self):
-        path = QFileDialog.getExistingDirectory(self, "Selecionar pasta")
+        path = QFileDialog.getExistingDirectory(self, tr("Selecionar pasta"),
+                                                options=QFileDialog.Option.DontUseNativeDialog)
         self._picked([path] if path else [], folder=True)
 
     def accept(self):
@@ -144,26 +147,39 @@ class ImportDialog(Editor):
                 phase=self.phase.currentData(), case=self.case.text(), run_id=self.run.currentData(),
             )
         except Exception as error:
-            QMessageBox.warning(self, "Importar arquivos", str(error))
+            QMessageBox.warning(self, tr("Importar arquivos"), str(error))
             return
         super().accept()
 
 
 class RunDialog(Editor):
     def __init__(self, owner, store, project, current, editing=False):
-        super().__init__(owner, "Vincular revisões do ensaio" if editing else "Nova execução",
-                         "Salvar vínculos" if editing else "Criar execução")
+        super().__init__(owner, "Editar ensaio" if editing else "Nova execução",
+                         "Salvar" if editing else "Criar execução")
         self.store, self.project, self.current = store, project, current
         self.editing = editing
         self.setMinimumWidth(690)
         self.phase = combo([(p, p) for p in PHASES], current["phase"])
         self.case = QLineEdit(current["case"] if editing else "")
-        self.case.setPlaceholderText("Ex. Aquisição nominal")
+        self.case.setPlaceholderText(tr("Ex. Aquisição nominal"))
         self.case.setMaxLength(120)
-        self.mode = combo([("Portas seriais", "real"), ("Simulação da interface", "sim")], current["mode"])
+        self.mode = combo([(tr("Portas seriais"), "real"), (tr("Simulação da interface"), "sim")], current["mode"])
         for field, title in ((self.phase, "Fase"), (self.case, "Caso de teste"), (self.mode, "Fonte da captura")):
-            self.form.addRow(title, field)
+            self.add_field(title, field)
             field.setEnabled(not editing)
+        verification = current.get("verification", {}) if editing else {}
+        self.requirement = QLineEdit(verification.get("requirement", ""))
+        self.requirement.setMaxLength(120)
+        self.expected = QPlainTextEdit(verification.get("expected", ""))
+        self.observed = QPlainTextEdit(verification.get("observed", ""))
+        self.verdict = combo([(tr(caption), code) for code, caption in VERDICTS.items()], verification.get("verdict"))
+        for field in (self.expected, self.observed):
+            field.setFixedHeight(64)
+            field.setTabChangesFocus(True)
+            field.setProperty("verification", True)
+        for caption, field in (("ID do requisito", self.requirement), ("Resultado esperado", self.expected),
+                               ("Resultado observado", self.observed), ("Veredito", self.verdict)):
+            self.add_field(caption, field)
         initial = store.revisions_for_run(current)
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
@@ -179,8 +195,8 @@ class RunDialog(Editor):
                     grid.addWidget(text(KINDS[kind], "fieldLabel"), row, 0)
                 options = [(artifact_label(item), item["id"]) for item in reversed(project["artifacts"])
                            if item["kind"] == kind and item.get("role") in (None, "", role)]
-                select = combo([("Não informado", ""), *options], initial[role].get(kind))
-                select.setAccessibleName(f"{caption} · {KINDS[kind]}")
+                select = combo([(tr("Não informado"), ""), *options], initial[role].get(kind))
+                select.setAccessibleName(f"{tr(caption)} · {tr(KINDS[kind])}")
                 select.currentIndexChanged.connect(lambda _, r=role, k=kind: self._trace(r, k))
                 grid.addWidget(select, row, col)
                 self.revisions[role][kind] = select
@@ -215,8 +231,12 @@ class RunDialog(Editor):
                      for role, fields in self.revisions.items()}
         return self.phase.currentData(), self.case.text(), self.mode.currentData(), revisions
 
+    def verification_values(self):
+        return {"requirement": self.requirement.text(), "expected": self.expected.toPlainText(),
+                "observed": self.observed.toPlainText(), "verdict": self.verdict.currentData()}
+
     def accept(self):
         if not self.case.text().strip():
-            QMessageBox.warning(self, "Execução", "Informe o caso de teste.")
+            QMessageBox.warning(self, tr("Execução"), tr("Informe o caso de teste."))
             return
         super().accept()

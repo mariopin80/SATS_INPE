@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import runpy
 import shutil
 import subprocess
 import tarfile
@@ -10,6 +11,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+VERSION = runpy.run_path(str(ROOT / "sats_testbed" / "__init__.py"))["VERSION"]
 PYTHON_VERSION = "3.13.12"
 QT_VERSION = "6.8.3"
 
@@ -39,7 +41,7 @@ def install_qt(wheel, target):
 
 
 def build(launcher, wheels, sources, build_dir, destination):
-    root = build_dir / "SATS_Testbed_v0.1.1"
+    root = build_dir / f"SATS_Testbed_v{VERSION}"
     runtime = root / "runtime"
     bindings = runtime / "site-packages"
     runtime.mkdir(parents=True)

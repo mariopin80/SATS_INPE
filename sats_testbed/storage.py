@@ -1,4 +1,4 @@
-"""Projects and revisions stored in the v0.1.0 SATS directory format."""
+"""Project directories, artifact revisions and test records."""
 
 import hashlib
 import json
@@ -13,8 +13,12 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree
 
+from .i18n import tr
+
 ROLES = {"obc": "OBC", "pl": "Carga útil"}
 PHASES = ("MIL", "SIL", "HIL")
+VERDICTS = {"": "Não informado", "pass": "Aprovado", "fail": "Reprovado", "inconclusive": "Inconclusivo"}
+DEFAULT_BENCH_TITLE = "Bancada de interoperabilidade"
 KINDS = {
     "model": "Modelo UPPAAL", "create": "Modelo CREATE", "code": "Código gerado",
     "sketch": "Sketch Arduino", "library": "Biblioteca", "guide": "Guia",
@@ -30,6 +34,7 @@ ASSETS = Path(__file__).with_name("assets")
 DEMO = Path(__file__).resolve().parent.parent / "demo"
 MAX_IMPORT = 80 * 1024 * 1024
 MAX_FILES = 1000
+WINDOWS_DEVICE = re.compile(r"(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[0-9¹²³])")
 
 
 def now():
@@ -49,15 +54,34 @@ def identifier():
 
 def checked_id(value):
     if not isinstance(value, str) or not re.fullmatch("[a-f0-9]{16}", value):
-        raise ValueError("Identificador de projeto, artefato ou ensaio inválido.")
+        raise ValueError(tr("Identificador de projeto, artefato ou ensaio inválido."))
     return value
 
 
 def label(value, title, maximum):
     result = value.strip()
     if not result or len(result) > maximum or any(c in result for c in "\r\n\0"):
-        raise ValueError(f"Informe {title} com até {maximum} caracteres.")
+        raise ValueError(tr("Informe {field} com até {maximum} caracteres.", field=tr(title), maximum=maximum))
     return result
+
+
+def folder_name(value, fallback):
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", value).strip().rstrip(". ")
+    if not name:
+        return fallback
+    if WINDOWS_DEVICE.fullmatch(name.partition(".")[0].rstrip().upper()):
+        return "_" + name
+    return name
+
+
+def available_folder(parent, name):
+    occupied = {entry.name.casefold() for entry in parent.iterdir()} if parent.exists() else set()
+    path = parent / name
+    suffix = 1
+    while path.name.casefold() in occupied:
+        suffix += 1
+        path = parent / f"{name} ({suffix})"
+    return path
 
 
 def default_data_dir():
@@ -90,24 +114,24 @@ def relative_file(value):
     raw = value.replace("\\", "/")
     parts = raw.split("/")
     if len(raw) > 220 or any(not part or part in (".", "..") for part in parts):
-        raise ValueError("O pacote contém um caminho inválido.")
+        raise ValueError(tr("O pacote contém um caminho inválido."))
     for part in parts:
         base = part.split(".")[0].upper()
         if (any(c in part for c in ':*?"<>|\0\r\n') or part.endswith((".", " "))
                 or base in ("CON", "PRN", "AUX", "NUL")
                 or re.fullmatch(r"(COM|LPT)[0-9¹²³]", base)):
-            raise ValueError(f"Nome incompatível com Windows: {part}")
+            raise ValueError(tr("Nome incompatível com Windows: {name}", name=part))
     return PurePosixPath(raw)
 
 
 def source_files(paths, folder=False):
     if not paths:
-        raise ValueError("Selecione os arquivos a importar.")
+        raise ValueError(tr("Selecione os arquivos a importar."))
     if not folder:
         return [(p.name, p) for p in paths]
     root = paths[0]
     if not root.is_dir() or root.is_symlink():
-        raise ValueError("Selecione uma pasta de arquivos.")
+        raise ValueError(tr("Selecione uma pasta de arquivos."))
     files = []
     for directory, subdirs, names in os.walk(root):
         subdirs[:] = sorted(d for d in subdirs if not d.startswith(".") and d != "__MACOSX")
@@ -117,7 +141,7 @@ def source_files(paths, folder=False):
             source = Path(directory) / name
             files.append((source.relative_to(root.parent).as_posix(), source))
             if len(files) > MAX_FILES:
-                raise ValueError(f"A pasta excede {MAX_FILES} arquivos.")
+                raise ValueError(tr("A pasta excede {count} arquivos.", count=MAX_FILES))
     return files
 
 
@@ -130,16 +154,16 @@ def zip_sketch_root(path):
     with zipfile.ZipFile(path) as archive:
         entries = archive.infolist()
         if len(entries) > MAX_FILES or sum(e.file_size for e in entries) > MAX_IMPORT:
-            raise ValueError("O ZIP de sketch excede o limite da importação.")
+            raise ValueError(tr("O ZIP de sketch excede o limite da importação."))
         files = []
         for entry in entries:
             if entry.is_dir() or entry.filename.startswith("__MACOSX/"):
                 continue
             if (entry.external_attr >> 16) & 0o170000 == 0o120000:
-                raise ValueError("O ZIP do sketch contém links simbólicos.")
+                raise ValueError(tr("O ZIP do sketch contém links simbólicos."))
             files.append(relative_file(entry.filename))
     if len({str(p).casefold() for p in files}) != len(files):
-        raise ValueError("O ZIP contém nomes duplicados.")
+        raise ValueError(tr("O ZIP contém nomes duplicados."))
     return main_sketch(files)
 
 
@@ -147,7 +171,7 @@ def main_sketch(files):
     candidates = [p for p in files if p.suffix.lower() == ".ino"
                   and (p.parent == PurePosixPath(".") or p.stem == p.parent.name)]
     if len(candidates) != 1:
-        raise ValueError("O pacote deve ter um único .ino principal na raiz ou em uma pasta com o mesmo nome.")
+        raise ValueError(tr("O pacote deve ter um único .ino principal na raiz ou em uma pasta com o mesmo nome."))
     return candidates[0]
 
 
@@ -156,30 +180,36 @@ class Store:
         self.root = Path(data_dir).expanduser().resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.projects = {}
+        self.project_dirs = {}
         self.warnings = []
         settings_file = self.root / "preferencias.json"
         try:
             self.settings = read_json(settings_file) if settings_file.exists() else {}
             if not isinstance(self.settings, dict):
-                raise ValueError("Preferências inválidas.")
+                raise ValueError(tr("Preferências inválidas."))
         except (OSError, ValueError) as error:
             self.settings = {}
-            self.warnings.append(f"Preferências: {error}")
+            self.warnings.append(tr("Preferências: {error}", error=error))
         for index in sorted((self.root / "projetos").glob("*/projeto.json")):
+            if index.is_symlink() or index.parent.is_symlink() or index.parent.is_junction():
+                continue
             try:
                 project = read_json(index)
                 project_id = checked_id(project["id"])
-                if (project_id != index.parent.name or not isinstance(project.get("name"), str)
+                if (not isinstance(project.get("name"), str)
                         or not isinstance(project.get("artifacts"), list)
                         or not isinstance(project.get("runs"), list)
                         or not any(run["id"] == project.get("activeRun") for run in project["runs"])):
-                    raise ValueError("Índice de projeto inválido.")
+                    raise ValueError(tr("Índice de projeto inválido."))
+                if project_id in self.projects:
+                    raise ValueError(tr("O identificador do projeto já está em uso."))
                 self.projects[project_id] = project
+                self.project_dirs[project_id] = index.parent
             except (AttributeError, KeyError, OSError, TypeError, ValueError) as error:
                 self.warnings.append(f"{index.parent.name}: {error}")
 
     def project_dir(self, project):
-        return self.root / "projetos" / checked_id(project["id"])
+        return self.project_dirs[checked_id(project["id"])]
 
     def sorted_projects(self):
         return sorted(self.projects.values(), key=lambda p: p["name"].casefold())
@@ -189,38 +219,45 @@ class Store:
 
     def activate(self, project_id):
         if project_id not in self.projects:
-            raise ValueError("Projeto não encontrado.")
+            raise ValueError(tr("Projeto não encontrado."))
         new = {**self.settings, "active": project_id}
         write_json(self.root / "preferencias.json", new)
         self.settings = new
         return self.projects[project_id]
 
+    def set_language(self, language):
+        settings = {**self.settings, "language": language}
+        write_json(self.root / "preferencias.json", settings)
+        self.settings = settings
+
     def create(self, name, demo=False):
         name = label(name, "o nome do projeto", 80)
-        for item in self.projects.values():
-            if item["name"].casefold() == name.casefold():
-                if demo and item.get("demo"):
-                    return item
-                raise ValueError("Já existe um projeto com esse nome.")
+        if demo:
+            existing = next((item for item in self.projects.values() if item.get("demo")), None)
+            if existing:
+                return existing
         run = {"id": identifier(), "phase": "SIL" if demo else "HIL",
                "case": "Fluxo nominal · demonstrador" if demo else "Exploratório",
                "mode": "sim" if demo else "real", "created": now()}
         project = {
-            "id": identifier(), "name": name, "title": "Bancada de interoperabilidade",
+            "id": identifier(), "name": name, "title": DEFAULT_BENCH_TITLE,
             "created": now(), "demo": demo, "artifacts": [], "runs": [run],
             "activeRun": run["id"], "builds": [], "uploads": [],
             "panels": {role: {"name": caption, "port": "", "baud": 115200,
                                "timestamp": True, "lines": True, "ending": "none"}
                        for role, caption in ROLES.items()},
         }
-        directory = self.project_dir(project)
+        parent = self.root / "projetos"
+        directory = available_folder(parent, folder_name(name, "Projeto"))
         directory.mkdir(parents=True, exist_ok=False)
+        self.project_dirs[project["id"]] = directory
         try:
             self.save(project)
             if demo:
                 self._add_demo(project, run)
         except Exception:
             shutil.rmtree(directory, ignore_errors=True)
+            del self.project_dirs[project["id"]]
             raise
         self.projects[project["id"]] = project
         return project
@@ -233,7 +270,7 @@ class Store:
     def run(project, run_id=None):
         return next((item for item in project["runs"] if item["id"] == (run_id or project["activeRun"])), None)
 
-    def artifact_dir(self, project, artifact):
+    def artifact_base(self, project, artifact):
         kind = artifact["kind"]
         target = self.project_dir(project) / FOLDERS[kind]
         role = artifact.get("role")
@@ -242,21 +279,31 @@ class Store:
         if kind in ("script", "log"):
             phase = artifact["phase"]
             if phase not in PHASES:
-                raise ValueError("Fase de ensaio inválida.")
+                raise ValueError(tr("Fase de ensaio inválida."))
             target /= phase
             target = target / "roteiros" if kind == "script" else target / checked_id(artifact["run"]) / "logs"
-        return target / checked_id(artifact["id"])
+        return target
+
+    def artifact_dir(self, project, artifact):
+        version_folder = artifact.get("versionFolder")
+        if version_folder is not None:
+            if (artifact["kind"] not in (*LINEAGE, "library") or
+                    len(relative_file(version_folder).parts) != 1):
+                raise ValueError(tr("Pasta de versão inválida no índice do projeto."))
+            return self.artifact_base(project, artifact) / version_folder
+        return self.artifact_base(project, artifact) / checked_id(artifact["id"])
 
     def original_dir(self, project, artifact):
-        return self.artifact_dir(project, artifact) / "originais"
+        directory = self.artifact_dir(project, artifact)
+        return directory if "versionFolder" in artifact else directory / "originais"
 
     def import_artifact(self, project, *, kind, sources, name="", revision="", role="",
                         phase="", case="", run_id="", related="", detail="", maximum=MAX_IMPORT):
         if kind not in KINDS or not sources or len(sources) > MAX_FILES:
-            raise ValueError("Selecione um tipo válido e pelo menos um arquivo.")
+            raise ValueError(tr("Selecione um tipo válido e pelo menos um arquivo."))
         if (kind in ("create", "code", "sketch") and role not in ROLES
                 or role and role not in ROLES):
-            raise ValueError("Selecione OBC ou Carga útil para esse artefato.")
+            raise ValueError(tr("Selecione OBC ou Carga útil para esse artefato."))
         if kind in (*LINEAGE, "library"):
             revision = label(revision, "a revisão", 60)
         meta = {"id": identifier(), "kind": kind, "created": now()}
@@ -266,20 +313,20 @@ class Store:
             meta["revision"] = revision
         if related:
             if kind == "model" or kind not in LINEAGE:
-                raise ValueError("Este tipo não aceita vínculo de origem.")
+                raise ValueError(tr("Este tipo não aceita vínculo de origem."))
             source = self.artifact(project, related)
             previous = LINEAGE[LINEAGE.index(kind) - 1]
             if not source or source["kind"] != previous or source.get("role") not in (None, "", role):
-                raise ValueError("Escolha uma revisão de origem do mesmo componente ou compartilhada.")
+                raise ValueError(tr("Escolha uma revisão de origem do mesmo componente ou compartilhada."))
             meta["source"] = related
         if kind == "script":
             if phase not in PHASES:
-                raise ValueError("Selecione a fase do roteiro.")
+                raise ValueError(tr("Selecione a fase do roteiro."))
             meta.update(phase=phase, case=label(case, "o caso de teste", 120))
         if kind == "log":
             run = self.run(project, run_id)
             if not run:
-                raise ValueError("Selecione a execução do log.")
+                raise ValueError(tr("Selecione a execução do log."))
             meta.update(phase=run["phase"], case=run["case"], run=run["id"])
         if detail:
             meta["detail"] = detail
@@ -288,17 +335,20 @@ class Store:
         for raw, path in sources:
             name_in_package = relative_file(raw).as_posix()
             if name_in_package.casefold() in folded or not path.is_file() or path.is_symlink():
-                raise ValueError(f"Arquivo repetido, indisponível ou link simbólico: {raw}")
+                raise ValueError(tr("Arquivo repetido, indisponível ou link simbólico: {name}", name=raw))
             folded.add(name_in_package.casefold())
             files[name_in_package] = path
 
+        if revision and kind in (*LINEAGE, "library"):
+            base = self.artifact_base(project, meta)
+            meta["versionFolder"] = available_folder(base, folder_name(revision, "Versão")).name
         target = self.artifact_dir(project, meta)
         target.parent.mkdir(parents=True, exist_ok=True)
         moved = False
         try:
             with tempfile.TemporaryDirectory(prefix=".import-", dir=target.parent) as temporary:
                 staged = Path(temporary) / "artefato"
-                originals = staged / "originais"
+                originals = staged if "versionFolder" in meta else staged / "originais"
                 digest = hashlib.sha256()
                 used = 0
                 for item_name in sorted(files):
@@ -313,11 +363,11 @@ class Store:
                             used += len(block)
                             copied += len(block)
                             if used > maximum:
-                                raise ValueError("O tamanho máximo da importação foi excedido.")
+                                raise ValueError(tr("O tamanho máximo da importação foi excedido."))
                             digest.update(block)
                             output.write(block)
                         if copied != expected_size:
-                            raise ValueError(f"O arquivo mudou durante a importação: {item_name}")
+                            raise ValueError(tr("O arquivo mudou durante a importação: {name}", name=item_name))
                 self._inspect(meta, originals, sorted(files))
                 first = PurePosixPath(min(files)).name
                 default = first if len(files) == 1 else f"{first} e mais {len(files) - 1}"
@@ -325,6 +375,8 @@ class Store:
                     default = main_sketch([PurePosixPath(p) for p in files]).stem
                 meta.update(name=label(name or default, "o nome do arquivo", 160),
                             files=sorted(files), sha256=digest.hexdigest())
+                if target.exists() or target.is_symlink():
+                    raise FileExistsError(tr("A pasta de destino já existe. Importe novamente."))
                 staged.rename(target)
                 moved = True
             project["artifacts"].append(meta)
@@ -345,16 +397,16 @@ class Store:
         suffixes = {PurePosixPath(item).suffix.lower() for item in files}
         if kind == "model":
             if len(files) != 1 or suffixes != {".xml"}:
-                raise ValueError("Escolha um único XML exportado pelo UPPAAL.")
+                raise ValueError(tr("Escolha um único XML exportado pelo UPPAAL."))
             root = ElementTree.parse(directory / files[0]).getroot()
             templates = len(root.findall("template"))
             if root.tag != "nta" or templates == 0:
-                raise ValueError("O XML não é um modelo UPPAAL com templates.")
+                raise ValueError(tr("O XML não é um modelo UPPAAL com templates."))
             meta["detail"] = f"{templates} templates · {len(root.findall('queries/query'))} consultas"
         if kind == "create" and not (suffixes & {".scm", ".sct", ".zip"}):
-            raise ValueError("Escolha um modelo do CREATE em .scm, .sct ou ZIP.")
+            raise ValueError(tr("Escolha um modelo do CREATE em .scm, .sct ou ZIP."))
         if kind == "code" and not (suffixes & {".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".zip"}):
-            raise ValueError("Escolha os fontes C/C++ e cabeçalhos ou o ZIP da exportação.")
+            raise ValueError(tr("Escolha os fontes C/C++ e cabeçalhos ou o ZIP da exportação."))
         if kind == "sketch":
             if len(files) == 1 and suffixes == {".zip"}:
                 main = zip_sketch_root(directory / files[0])
@@ -389,12 +441,12 @@ class Store:
     def set_source(self, project, artifact, source_id):
         kind = artifact["kind"]
         if kind not in LINEAGE[1:]:
-            raise ValueError("Este tipo não aceita vínculo de origem.")
+            raise ValueError(tr("Este tipo não aceita vínculo de origem."))
         if source_id:
             source = self.artifact(project, source_id)
             previous = LINEAGE[LINEAGE.index(kind) - 1]
             if not source or source["kind"] != previous or source.get("role") not in (None, "", artifact.get("role")):
-                raise ValueError("Selecione uma revisão de origem compatível.")
+                raise ValueError(tr("Selecione uma revisão de origem compatível."))
         old = artifact.get("source")
         if source_id:
             artifact["source"] = source_id
@@ -419,24 +471,37 @@ class Store:
                 values["sketch"] = sketch
         return rows
 
-    def save_run(self, project, phase, case, mode, revisions, run=None):
+    def save_run(self, project, phase, case, mode, revisions, run=None, *, verification=None):
         if phase not in PHASES or mode not in ("real", "sim"):
-            raise ValueError("Selecione fase e fonte da captura.")
+            raise ValueError(tr("Selecione fase e fonte da captura."))
         case = label(case, "o caso de teste", 120)
         result = {"id": identifier(), "phase": phase, "case": case, "mode": mode,
                   "created": now(), "revisions": revisions}
+        if verification is not None:
+            requirement = verification.get("requirement", "").strip()
+            verdict = verification.get("verdict", "")
+            if verdict not in VERDICTS:
+                raise ValueError(tr("Selecione um veredito válido."))
+            result["verification"] = {
+                "requirement": label(requirement, "o ID do requisito", 120) if requirement else "",
+                "expected": verification.get("expected", "").strip(),
+                "observed": verification.get("observed", "").strip(),
+                "verdict": verdict,
+            }
         for role, parts in revisions.items():
             for kind, item_id in parts.items():
                 item = self.artifact(project, item_id)
                 if not item or item["kind"] != kind or item.get("role") not in (None, "", role):
-                    raise ValueError("A revisão escolhida pertence a outro tipo ou componente.")
+                    raise ValueError(tr("A revisão escolhida pertence a outro tipo ou componente."))
                 if item.get("source") and kind in LINEAGE[1:]:
                     previous = LINEAGE[LINEAGE.index(kind) - 1]
                     if parts.get(previous) and parts[previous] != item["source"]:
-                        raise ValueError(f"A origem de {item['name']} é diferente da revisão selecionada.")
+                        raise ValueError(tr("A origem de {name} é diferente da revisão selecionada.", name=item["name"]))
         if run:
             old = run.copy()
             run["revisions"] = revisions
+            if verification is not None:
+                run["verification"] = result["verification"]
             for key in ("model", "firmware"):
                 run.pop(key, None)
             try:
@@ -457,9 +522,51 @@ class Store:
             raise
         return result
 
+    def export_project(self, project, target):
+        directory = self.project_dir(project).resolve()
+        target = Path(target)
+        if target.suffix.lower() != ".zip":
+            raise ValueError(tr("Escolha um nome de arquivo com a extensão .zip."))
+        if target.resolve().is_relative_to(directory):
+            raise ValueError(tr("Salve o ZIP fora da pasta do projeto."))
+        if not (directory / "projeto.json").is_file():
+            raise ValueError(tr("O índice do projeto não foi encontrado."))
+
+        def walk_error(error):
+            raise error
+
+        with tempfile.TemporaryDirectory(prefix=".sats-export-", dir=target.parent) as staging:
+            prepared = Path(staging) / "projeto.zip"
+            with zipfile.ZipFile(prepared, "w", zipfile.ZIP_DEFLATED) as archive:
+                for parent, folders, files in directory.walk(on_error=walk_error):
+                    archive.write(parent, parent.relative_to(directory.parent))
+                    file_names = set(files)
+                    for name in sorted(folders + files):
+                        path = parent / name
+                        if path.is_symlink() or path.is_junction():
+                            raise ValueError(tr("O projeto contém um link que não pode ser exportado: {name}",
+                                                name=path.relative_to(directory)))
+                        if name in file_names:
+                            if not path.is_file():
+                                raise ValueError(tr("Arquivo indisponível: {name}", name=name))
+                            archive.write(path, path.relative_to(directory.parent))
+            with zipfile.ZipFile(prepared) as archive:
+                failure = archive.testzip()
+                if failure:
+                    raise ValueError(tr("O ZIP contém um arquivo danificado: {name}", name=failure))
+                archive.getinfo(f"{directory.name}/projeto.json")
+                members = set(archive.namelist())
+                for item in project["artifacts"]:
+                    originals = self.original_dir(project, item)
+                    for name in item["files"]:
+                        file = originals / relative_file(name)
+                        if file.relative_to(directory.parent).as_posix() not in members:
+                            raise ValueError(tr("Arquivo indisponível: {name}", name=file.relative_to(directory)))
+            os.replace(prepared, target)
+
     def choose_run(self, project, run_id):
         if not self.run(project, run_id):
-            raise ValueError("Execução não encontrada.")
+            raise ValueError(tr("Execução não encontrada."))
         previous = project["activeRun"]
         project["activeRun"] = run_id
         try:
@@ -470,7 +577,7 @@ class Store:
 
     def journal(self, project, run):
         if run["phase"] not in PHASES:
-            raise ValueError("Fase de ensaio inválida.")
+            raise ValueError(tr("Fase de ensaio inválida."))
         return self.project_dir(project) / "ensaios" / run["phase"] / checked_id(run["id"]) / "captura.jsonl"
 
     def recent_events(self, project, run, limit=600):

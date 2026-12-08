@@ -47,6 +47,10 @@ QPushButton[variant="nav"]:checked {
 QPushButton[variant="nav"]:hover, QPushButton[variant="railAction"]:hover { background: #1a304b; }
 QPushButton[variant="nav"]:disabled { color: #708399; }
 QPushButton[variant="railAction"] { color: #c0d5e9; font-size: 12px; }
+QPushButton[variant="language"] { background: #112036; border-color: #354d67; padding: 1px; min-height: 0; }
+QPushButton[variant="language"]:hover { background: #1a304b; border-color: #a6bad1; }
+QPushButton[variant="language"]:checked { background: #1b3d5e; border-color: #42b5ed; }
+QPushButton[variant="language"]:focus { border-color: #ffffff; }
 QFrame#card { background: #ffffff; border: 1px solid #d8e2ec; border-radius: 9px; }
 QFrame#card QLabel, QFrame#card QCheckBox { background: transparent; }
 QLabel#panelName { font-size: 17px; font-weight: 710; }
@@ -76,7 +80,7 @@ QPlainTextEdit#serialOutput {
     border-bottom-left-radius: 7px; border-bottom-right-radius: 7px;
 }
 QFrame#card QCheckBox { font-size: 11px; color: #34465c; spacing: 4px; }
-QLineEdit, QComboBox {
+QLineEdit, QComboBox, QPlainTextEdit[verification="true"] {
     color: #102035; background: #ffffff; border: 1px solid #cbd8e6;
     border-radius: 6px; padding: 5px 7px; min-height: 22px;
     selection-background-color: #d2e8f8; selection-color: #102035;
