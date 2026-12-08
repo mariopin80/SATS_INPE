@@ -2,4 +2,6 @@
 /sats-testbed
 /dados-teste/
 /dist/
+__pycache__/
+*.py[cod]
 *.syso

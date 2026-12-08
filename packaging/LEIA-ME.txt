@@ -1,0 +1,21 @@
+SATS Testbed v0.1.1 — Windows 10/11 x64
+
+1. Extraia a pasta completa do ZIP.
+2. Dentro dela, abra SATS_Testbed.exe. O programa abre sua própria janela.
+3. Clique em Abrir demonstrador e depois em Conectar simulação.
+4. Digite n no monitor OBC e pressione Enter. O resultado 42 deve aparecer
+   após cerca de cinco segundos.
+5. Use Salvar log combinado para guardar a captura na execução ativa.
+
+Projetos da v0.1.0 ficam disponíveis na mesma pasta de trabalho. Feche a
+versão antiga antes de abrir a nova.
+
+A gravação dos sketches nas placas é feita pela Arduino IDE. Os arquivos
+do demonstrador estão em Arquivos. Crie uma execução com Portas seriais
+para usar os dois Arduino Uno físicos e selecione as portas na Bancada.
+
+A janela foi exercitada no Linux com a simulação, duas portas virtuais
+e projetos da v0.1.0. A abertura do EXE no Windows e a bancada física
+aguardam verificação.
+
+Consulte LEIA-ME.md para os detalhes de uso.

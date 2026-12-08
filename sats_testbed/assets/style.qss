@@ -1,0 +1,103 @@
+QWidget {
+    color: #102035;
+    background: #f1f5f9;
+}
+QFrame#root, QWidget#page, QScrollArea#workspace, QStackedWidget { background: #f1f5f9; }
+QLabel { background: transparent; }
+QFrame#header { background: #ffffff; border-bottom: 1px solid #d8e2ec; }
+QFrame#logoDivider { background: #d8e2ec; }
+QLabel#brand { font-size: 22px; font-weight: 700; }
+QLabel#version {
+    background: #edf4fa; color: #435d76; padding: 2px 5px;
+    border-radius: 4px; font-size: 11px; font-weight: 650;
+}
+QLabel#smallMuted { color: #52657e; font-size: 11px; }
+QLabel#muted { color: #455b73; font-size: 12px; }
+QLabel#fieldLabel { color: #34465c; font-size: 12px; font-weight: 650; }
+QLabel#eyebrow { color: #48637f; font-size: 11px; font-weight: 700; }
+QFrame#marker { background: #f39200; border-radius: 1px; }
+QLabel#pageTitle { font-size: 33px; font-weight: 720; }
+QLabel#sectionTitle { font-size: 16px; font-weight: 700; }
+QLabel#dialogTitle { font-size: 21px; font-weight: 700; }
+QFrame#rail { background: #112036; border-right: 1px solid #233951; }
+QLabel#railTitle, QLabel#railFoot { color: #a6bad1; font-size: 11px; }
+QLabel#railTitle { font-weight: 700; }
+QPushButton {
+    background: #ffffff; color: #102035; border: 1px solid #cbd8e6;
+    border-radius: 7px; padding: 6px 11px; min-height: 21px;
+    font-size: 12px; font-weight: 650;
+}
+QPushButton:hover { background: #edf7fc; border-color: #0077ba; }
+QPushButton:focus, QLineEdit:focus, QComboBox:focus { border-color: #0077ba; }
+QPushButton:pressed { background: #e1eff9; }
+QPushButton:disabled { color: #73879d; background: #f3f6fa; border-color: #dce4ed; }
+QPushButton[variant="primary"] { background: #006697; border-color: #006697; color: white; }
+QPushButton[variant="primary"]:hover { background: #005481; border-color: #005481; }
+QPushButton[variant="primary"]:disabled { background: #dce5ef; border-color: #dce5ef; color: #75879b; }
+QPushButton[variant="subtle"] { background: transparent; border-color: transparent; color: #285777; padding: 4px 7px; min-height: 19px; }
+QPushButton[variant="subtle"]:hover { background: #e6f2fa; }
+QPushButton[variant="subtle"]:disabled { background: transparent; color: #869bb2; }
+QPushButton[variant="nav"], QPushButton[variant="railAction"] {
+    background: transparent; border: 1px solid transparent;
+    color: #d3e1f0; min-height: 24px; text-align: left; padding: 7px 10px; font-size: 13px;
+}
+QPushButton[variant="nav"]:checked {
+    background: #1b3d5e; border: 1px solid #2c5276; border-left: 3px solid #42b5ed; color: #ffffff;
+}
+QPushButton[variant="nav"]:hover, QPushButton[variant="railAction"]:hover { background: #1a304b; }
+QPushButton[variant="nav"]:disabled { color: #708399; }
+QPushButton[variant="railAction"] { color: #c0d5e9; font-size: 12px; }
+QFrame#card { background: #ffffff; border: 1px solid #d8e2ec; border-radius: 9px; }
+QFrame#card QLabel, QFrame#card QCheckBox { background: transparent; }
+QLabel#panelName { font-size: 17px; font-weight: 710; }
+QFrame#card QLabel#roleObc {
+    background: #e4f4fc; color: #005987; border-radius: 6px; font-weight: 700; font-size: 11px;
+}
+QFrame#card QLabel#rolePl {
+    background: #fff0dc; color: #814b0c; border-radius: 6px; font-weight: 700; font-size: 11px;
+}
+QFrame#card QLabel#statusIdle, QFrame#card QLabel#statusOk, QFrame#card QLabel#statusWait, QLabel#mode {
+    border-radius: 9px; padding: 4px 7px; font-size: 11px; font-weight: 650;
+}
+QFrame#card QLabel#statusIdle { background: #f0f4f8; color: #455973; }
+QFrame#card QLabel#statusOk { background: #e6f6ee; color: #1d654a; }
+QFrame#card QLabel#statusWait { background: #fff2df; color: #80531a; }
+QFrame#card QLabel#mode { color: #0b658d; background: #eaf7fe; }
+QFrame#card QLabel#mode[simulation="true"] { color: #80531a; background: #fff2df; }
+QFrame#demoBanner { background: #fff8ee; border: 1px solid #eed5b2; border-left: 3px solid #f39200; border-radius: 8px; }
+QLabel#demoTitle { color: #513818; font-size: 12px; font-weight: 700; }
+QLabel#demoNote { color: #63492b; font-size: 12px; }
+QFrame#terminal { background: #101e30; border-radius: 7px; }
+QFrame#terminalHead { background: #182a40; border-top-left-radius: 7px; border-top-right-radius: 7px; }
+QLabel#terminalLabel { color: #aec5dc; font-size: 10px; min-height: 17px; }
+QPlainTextEdit#serialOutput {
+    border: 0; background: #101e30; color: #dbe9f7; padding: 6px 9px;
+    selection-background-color: #245a87; selection-color: #ffffff;
+    border-bottom-left-radius: 7px; border-bottom-right-radius: 7px;
+}
+QFrame#card QCheckBox { font-size: 11px; color: #34465c; spacing: 4px; }
+QLineEdit, QComboBox {
+    color: #102035; background: #ffffff; border: 1px solid #cbd8e6;
+    border-radius: 6px; padding: 5px 7px; min-height: 22px;
+    selection-background-color: #d2e8f8; selection-color: #102035;
+}
+QComboBox { padding-right: 20px; }
+QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 19px; border: 0; }
+QComboBox QAbstractItemView { background: white; border: 1px solid #cbd8e6; color: #102035; selection-background-color: #d2e8f8; selection-color: #102035; outline: 0; }
+QLineEdit:disabled, QComboBox:disabled { background: #f0f4f8; color: #52657e; }
+QTableWidget {
+    background: #ffffff; alternate-background-color: #f7f9fc; border: 1px solid #d8e2ec;
+    border-radius: 7px; selection-background-color: #daecf9; selection-color: #102035;
+}
+QTableWidget::item { padding-left: 9px; padding-right: 4px; }
+QHeaderView { background: #edf4fa; }
+QHeaderView::section {
+    background: #edf4fa; color: #34465c; border: none; border-bottom: 1px solid #d8e2ec;
+    padding: 7px 9px; font-size: 11px; font-weight: 700;
+}
+QStatusBar { background: #f8fafc; color: #455b73; padding-left: 8px; }
+QToolTip { background: #fff; color: #102035; border: 1px solid #d8e2ec; padding: 4px; }
+QComboBox::down-arrow { image: url("$ASSETS/chevron.png"); width: 12px; height: 12px; }
+QCheckBox::indicator { background: white; border: 1px solid #adbed0; border-radius: 3px; width: 13px; height: 13px; }
+QCheckBox::indicator:checked { background: #006697; border-color: #006697; image: url("$ASSETS/check.png"); }
+QCheckBox::indicator:hover { border-color: #0077ba; }

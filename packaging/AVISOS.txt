@@ -1,0 +1,30 @@
+SATS Testbed v0.1.1 — dependências da distribuição portátil
+
+CPython 3.13.12 — Python Software Foundation License. Texto em licencas/Python.txt.
+Código correspondente e pacote oficial para Windows x64
+https://www.python.org/downloads/release/python-31312/
+
+pySerial 3.5 — BSD-3-Clause. Texto em licencas/pyserial.txt.
+https://github.com/pyserial/pyserial/tree/v3.5
+
+PySide6 Essentials, Shiboken6 e Qt 6.8.3 — componentes da distribuição sob
+LGPL v3, com as licenças aplicáveis às dependências documentadas nos fontes.
+Os textos LGPL v3 e GPL v3 estão em licencas/. A aplicação carrega as DLLs
+dinamicamente a partir de runtime/site-packages, onde podem ser substituídas
+por versões compatíveis. Essa distribuição não limita o uso ou a depuração
+de cópias modificadas das bibliotecas nos termos da LGPL.
+
+Fontes correspondentes das bibliotecas
+Qt Base
+https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtbase-everywhere-src-6.8.3.tar.xz
+Traduções Qt
+https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qttranslations-everywhere-src-6.8.3.tar.xz
+PySide6 e Shiboken6
+https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.8.3-src/pyside-setup-everywhere-src-6.8.3.tar.xz
+
+Os runtimes Microsoft incluídos nos pacotes são carregados localmente.
+Código do aplicativo e do inicializador
+https://github.com/mariopin80/SATS_INPE
+
+A logomarca individual do INPE foi mantida em suas proporções originais,
+conforme a Portaria nº 1.637/2025/SEI-INPE.
