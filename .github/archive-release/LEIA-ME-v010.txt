@@ -1,0 +1,37 @@
+SATS TESTBED v0.1.0
+Windows 10/11 x64 | Projeto acadêmico SQG-214
+
+PARA ABRIR
+
+1. Extraia o ZIP para uma pasta. Abra SATS_Testbed.exe.
+2. Clique em Abrir demonstrador → Conectar simulação.
+3. Digite n no OBC e pressione Enter para executar o ciclo nominal.
+   O resultado 42 aparece em aproximadamente 5 segundos.
+4. Use Salvar log combinado. A execução e seus arquivos ficam em Ensaios.
+   Use Encerrar quando terminar de utilizar o aplicativo.
+
+PARA USAR OS ARDUINOS
+
+• No Gerenciador de Placas da Arduino IDE 2, instale Arduino AVR Boards.
+  A tela Firmware localiza o Arduino CLI. Se necessário, use Configurar
+  Arduino CLI e informe o caminho completo de arduino-cli.exe.
+• Crie uma execução HIL com Portas seriais. Em Firmware, compile cada
+  sketch para arduino:avr:uno e escolha a COM da placa que vai gravar.
+• Com as placas desenergizadas, ligue A4/SDA, A5/SCL e GND entre elas.
+  Conecte cada placa ao computador com seu próprio cabo USB de dados.
+• Em Bancada, selecione a porta de cada Arduino a 115200 baud. Envie n
+  no OBC para iniciar ou s em um dos painéis para consultar o estado.
+  O endereço I²C da carga útil é 0x13 e o dado de exemplo é 42 em decimal.
+
+O executável é portátil e não tem assinatura digital. Os projetos ficam em
+%LOCALAPPDATA%\SATS Testbed\projetos. A pasta de cada projeto pode ser aberta
+pela tela Arquivos. A logomarca individual é do INPE, conforme Portaria
+nº 1.637/2025/SEI-INPE.
+
+Foram verificados o fluxo simulado, o registro e exportação de logs,
+a compilação dos dois sketches para Uno R3 e a liberação/reconexão da
+porta durante o teste de gravação com portas virtuais. A instalação em
+Windows e a gravação e o reset nos dois Unos físicos aguardam validação.
+
+Código-fonte, documentação e demonstrador
+https://github.com/mariopin80/SATS_INPE/tree/2320b18b6babb31bb82705e98d9db3a24f2ce65c
