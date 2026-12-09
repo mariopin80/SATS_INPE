@@ -1,5 +1,6 @@
 """Native project, import and run dialogs."""
 
+import math
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -174,9 +175,15 @@ class RunDialog(Editor):
         self.observed = QPlainTextEdit(verification.get("observed", ""))
         self.verdict = combo([(tr(caption), code) for code, caption in VERDICTS.items()], verification.get("verdict"))
         for field in (self.expected, self.observed):
-            field.setFixedHeight(64)
             field.setTabChangesFocus(True)
             field.setProperty("verification", True)
+            field.ensurePolished()
+            margins = field.contentsMargins()
+            height = math.ceil(3 * field.fontMetrics().lineSpacing() + 2 * field.document().documentMargin()
+                               + 2 * field.frameWidth() + margins.top() + margins.bottom() + 12)
+            height = max(88, height)
+            field.setStyleSheet(f"min-height: {height}px; max-height: {height}px;")
+            field.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         for caption, field in (("ID do requisito", self.requirement), ("Resultado esperado", self.expected),
                                ("Resultado observado", self.observed), ("Veredito", self.verdict)):
             self.add_field(caption, field)

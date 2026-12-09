@@ -17,6 +17,9 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Pasta de ensaio inválida.": "Invalid test run folder.",
+    "Registro de reorganização de ensaios inválido.": "Invalid test path migration record.",
+    "Falha ao reorganizar os ensaios: {error}": "Could not reorganise the test runs: {error}",
     "Logomarca do INPE": "INPE logo",
     "Projeto acadêmico · INPE · SQG-214": "Academic project · INPE · SQG-214",
     "Projeto ativo": "Active project",

@@ -1,5 +1,6 @@
 """Project directories, artifact revisions and test records."""
 
+import copy
 import hashlib
 import json
 import os
@@ -82,6 +83,22 @@ def available_folder(parent, name):
         suffix += 1
         path = parent / f"{name} ({suffix})"
     return path
+
+
+def available_file(parent, name):
+    occupied = {entry.name.casefold() for entry in parent.iterdir()} if parent.exists() else set()
+    original = Path(name)
+    path = parent / name
+    suffix = 1
+    while path.name.casefold() in occupied:
+        suffix += 1
+        path = parent / f"{original.stem} ({suffix}){original.suffix}"
+    return path
+
+
+def trial_folder(parent, number, case):
+    caption = folder_name(case, "Ensaio")[:60].rstrip(". ")
+    return available_folder(parent, f"{number:03d}-{caption}").name
 
 
 def default_data_dir():
@@ -194,6 +211,7 @@ class Store:
             if index.is_symlink() or index.parent.is_symlink() or index.parent.is_junction():
                 continue
             try:
+                self._recover_trial_paths(index.parent)
                 project = read_json(index)
                 project_id = checked_id(project["id"])
                 if (not isinstance(project.get("name"), str)
@@ -205,6 +223,10 @@ class Store:
                     raise ValueError(tr("O identificador do projeto já está em uso."))
                 self.projects[project_id] = project
                 self.project_dirs[project_id] = index.parent
+                try:
+                    self._compact_trial_paths(project)
+                except (OSError, ValueError) as error:
+                    self.warnings.append(tr("Falha ao reorganizar os ensaios: {error}", error=error))
             except (AttributeError, KeyError, OSError, TypeError, ValueError) as error:
                 self.warnings.append(f"{index.parent.name}: {error}")
 
@@ -239,6 +261,7 @@ class Store:
         run = {"id": identifier(), "phase": "SIL" if demo else "HIL",
                "case": "Fluxo nominal · demonstrador" if demo else "Exploratório",
                "mode": "sim" if demo else "real", "created": now()}
+        run["folder"] = "001-" + folder_name(run["case"], "Ensaio")[:60].rstrip(". ")
         project = {
             "id": identifier(), "name": name, "title": DEFAULT_BENCH_TITLE,
             "created": now(), "demo": demo, "artifacts": [], "runs": [run],
@@ -270,6 +293,133 @@ class Store:
     def run(project, run_id=None):
         return next((item for item in project["runs"] if item["id"] == (run_id or project["activeRun"])), None)
 
+    def run_dir(self, project, run):
+        if run["phase"] not in PHASES:
+            raise ValueError(tr("Fase de ensaio inválida."))
+        name = run.get("folder", checked_id(run["id"]))
+        if len(relative_file(name).parts) != 1:
+            raise ValueError(tr("Pasta de ensaio inválida."))
+        return self.project_dir(project) / "ensaios" / run["phase"] / name
+
+    def _trial_destination(self, project, artifact, files, root=None):
+        if artifact["kind"] == "log":
+            base = self.run_dir(project, self.run(project, artifact["run"]))
+        else:
+            base = self.project_dir(project) / "ensaios" / artifact["phase"] / "roteiros"
+        if root is not None:
+            base = root / base.relative_to(self.project_dir(project) / "ensaios")
+        first = min(files)
+        if len(files) == 1:
+            filename = PurePosixPath(first).name
+            if artifact["kind"] == "log" and filename.casefold() == "captura.jsonl":
+                filename = "captura-importada.jsonl"
+            target = available_file(base, filename)
+            return base, {target.name: files[first]}
+        package = folder_name(artifact.get("name") or PurePosixPath(first).stem, "Pacote")[:60].rstrip(". ")
+        return available_folder(base, package), files
+
+    @staticmethod
+    def _recover_trial_paths(directory):
+        marker = directory / ".ensaios-migration.json"
+        if not marker.exists():
+            return
+        record = read_json(marker)
+        name = record["staging"]
+        if (len(relative_file(name).parts) != 1 or not name.startswith(".ensaios-")
+                or (directory.parent / name).is_symlink()):
+            raise ValueError(tr("Registro de reorganização de ensaios inválido."))
+        staging = directory.parent / name
+        backup = staging / "original"
+        current = directory / "ensaios"
+        if backup.exists():
+            if current.exists():
+                shutil.rmtree(current)
+            backup.rename(current)
+        elif not record["hadTrials"] and current.exists():
+            shutil.rmtree(current)
+        write_json(directory / "projeto.json", read_json(staging / "indice-anterior.json"))
+        marker.unlink()
+        shutil.rmtree(staging)
+
+    def _compact_trial_paths(self, project):
+        pending_runs = any("folder" not in run for run in project["runs"])
+        pending_files = any(item["kind"] in ("script", "log") and "storagePath" not in item
+                            for item in project["artifacts"])
+        if not pending_runs and not pending_files:
+            return
+        directory = self.project_dir(project)
+        trials = directory / "ensaios"
+        staging = Path(tempfile.mkdtemp(prefix=".ensaios-", dir=directory.parent))
+        marker = directory / ".ensaios-migration.json"
+        updated = copy.deepcopy(project)
+        prepared = staging / "prepared"
+        try:
+            if trials.exists():
+                for path in trials.rglob("*"):
+                    if path.is_symlink() or path.is_junction():
+                        raise ValueError(tr("O projeto contém um link que não pode ser exportado: {name}", name=path.name))
+                shutil.copytree(trials, prepared)
+            else:
+                prepared.mkdir()
+            for number, run in enumerate(updated["runs"], 1):
+                if "folder" in run:
+                    continue
+                old = self.run_dir(project, run).relative_to(trials)
+                run["folder"] = trial_folder(prepared / run["phase"], number, run["case"])
+                source = prepared / old
+                target = prepared / run["phase"] / run["folder"]
+                if source.exists():
+                    source.rename(target)
+            for artifact in updated["artifacts"]:
+                if artifact["kind"] not in ("script", "log") or "storagePath" in artifact:
+                    continue
+                original = self.artifact_dir(project, artifact).relative_to(trials)
+                if artifact["kind"] == "log":
+                    run = self.run(updated, artifact["run"])
+                    original = Path(run["phase"]) / run["folder"] / "logs" / checked_id(artifact["id"])
+                source = prepared / original
+                originals = source / "originais"
+                for name in artifact["files"]:
+                    if not (originals / relative_file(name)).is_file():
+                        raise ValueError(tr("Arquivo indisponível: {name}", name=name))
+                sources = {name: originals / relative_file(name) for name in artifact["files"]}
+                target, files = self._trial_destination(updated, artifact, sources, root=prepared)
+                target.mkdir(parents=True, exist_ok=True)
+                for name, path in files.items():
+                    destination = target / relative_file(name)
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(path, destination)
+                for path in originals.rglob("*"):
+                    if path.is_file() and path not in sources.values():
+                        relative = path.relative_to(originals)
+                        parent = target / relative.parent
+                        parent.mkdir(parents=True, exist_ok=True)
+                        destination = available_file(parent, relative.name)
+                        shutil.copy2(path, destination)
+                artifact["files"] = sorted(files)
+                artifact["storagePath"] = (Path("ensaios") / target.relative_to(prepared)).as_posix()
+                shutil.rmtree(source)
+            for path in sorted(prepared.rglob("*"), key=lambda path: len(path.parts), reverse=True):
+                if path.is_dir() and not any(path.iterdir()):
+                    path.rmdir()
+            shutil.copy2(directory / "projeto.json", staging / "indice-anterior.json")
+            # The marker makes an interrupted directory/index swap recoverable on the next open.
+            write_json(marker, {"staging": staging.name, "hadTrials": trials.exists()})
+            if trials.exists():
+                trials.rename(staging / "original")
+            prepared.rename(trials)
+            self.save(updated)
+            marker.unlink()
+        except Exception:
+            if marker.exists():
+                self._recover_trial_paths(directory)
+            else:
+                shutil.rmtree(staging)
+            raise
+        shutil.rmtree(staging, ignore_errors=True)
+        project.clear()
+        project.update(updated)
+
     def artifact_base(self, project, artifact):
         kind = artifact["kind"]
         target = self.project_dir(project) / FOLDERS[kind]
@@ -285,6 +435,11 @@ class Store:
         return target
 
     def artifact_dir(self, project, artifact):
+        if "storagePath" in artifact:
+            path = relative_file(artifact["storagePath"])
+            if artifact["kind"] not in ("script", "log") or path.parts[0] != "ensaios":
+                raise ValueError(tr("Pasta de ensaio inválida."))
+            return self.project_dir(project) / path
         version_folder = artifact.get("versionFolder")
         if version_folder is not None:
             if (artifact["kind"] not in (*LINEAGE, "library") or
@@ -295,7 +450,7 @@ class Store:
 
     def original_dir(self, project, artifact):
         directory = self.artifact_dir(project, artifact)
-        return directory if "versionFolder" in artifact else directory / "originais"
+        return directory if "versionFolder" in artifact or "storagePath" in artifact else directory / "originais"
 
     def import_artifact(self, project, *, kind, sources, name="", revision="", role="",
                         phase="", case="", run_id="", related="", detail="", maximum=MAX_IMPORT):
@@ -307,6 +462,8 @@ class Store:
         if kind in (*LINEAGE, "library"):
             revision = label(revision, "a revisão", 60)
         meta = {"id": identifier(), "kind": kind, "created": now()}
+        if name:
+            meta["name"] = label(name, "o nome do arquivo", 160)
         if role:
             meta["role"] = role
         if revision:
@@ -342,13 +499,20 @@ class Store:
         if revision and kind in (*LINEAGE, "library"):
             base = self.artifact_base(project, meta)
             meta["versionFolder"] = available_folder(base, folder_name(revision, "Versão")).name
+        default_name = PurePosixPath(min(files)).name
+        direct_file = kind in ("script", "log") and len(files) == 1
+        if kind in ("script", "log"):
+            base, files = self._trial_destination(project, meta, files)
+            meta["storagePath"] = base.relative_to(self.project_dir(project)).as_posix()
         target = self.artifact_dir(project, meta)
+        if direct_file:
+            target /= next(iter(files))
         target.parent.mkdir(parents=True, exist_ok=True)
         moved = False
         try:
             with tempfile.TemporaryDirectory(prefix=".import-", dir=target.parent) as temporary:
                 staged = Path(temporary) / "artefato"
-                originals = staged if "versionFolder" in meta else staged / "originais"
+                originals = staged if "versionFolder" in meta or "storagePath" in meta else staged / "originais"
                 digest = hashlib.sha256()
                 used = 0
                 for item_name in sorted(files):
@@ -370,14 +534,14 @@ class Store:
                             raise ValueError(tr("O arquivo mudou durante a importação: {name}", name=item_name))
                 self._inspect(meta, originals, sorted(files))
                 first = PurePosixPath(min(files)).name
-                default = first if len(files) == 1 else f"{first} e mais {len(files) - 1}"
+                default = default_name if len(files) == 1 else f"{first} e mais {len(files) - 1}"
                 if kind == "sketch" and len(files) > 1:
                     default = main_sketch([PurePosixPath(p) for p in files]).stem
                 meta.update(name=label(name or default, "o nome do arquivo", 160),
                             files=sorted(files), sha256=digest.hexdigest())
                 if target.exists() or target.is_symlink():
                     raise FileExistsError(tr("A pasta de destino já existe. Importe novamente."))
-                staged.rename(target)
+                (originals / next(iter(files)) if direct_file else staged).rename(target)
                 moved = True
             project["artifacts"].append(meta)
             try:
@@ -387,7 +551,10 @@ class Store:
                 raise
         except Exception:
             if moved:
-                shutil.rmtree(target, ignore_errors=True)
+                if direct_file:
+                    target.unlink(missing_ok=True)
+                else:
+                    shutil.rmtree(target, ignore_errors=True)
             raise
         return meta
 
@@ -477,6 +644,8 @@ class Store:
         case = label(case, "o caso de teste", 120)
         result = {"id": identifier(), "phase": phase, "case": case, "mode": mode,
                   "created": now(), "revisions": revisions}
+        result["folder"] = trial_folder(self.project_dir(project) / "ensaios" / phase,
+                                        len(project["runs"]) + 1, case)
         if verification is not None:
             requirement = verification.get("requirement", "").strip()
             verdict = verification.get("verdict", "")
@@ -578,7 +747,7 @@ class Store:
     def journal(self, project, run):
         if run["phase"] not in PHASES:
             raise ValueError(tr("Fase de ensaio inválida."))
-        return self.project_dir(project) / "ensaios" / run["phase"] / checked_id(run["id"]) / "captura.jsonl"
+        return self.run_dir(project, run) / "captura.jsonl"
 
     def recent_events(self, project, run, limit=600):
         target = self.journal(project, run)
