@@ -1,4 +1,4 @@
-SATS Testbed v0.1.3 — dependências da distribuição portátil
+SATS Testbed v0.1.4 — dependências da distribuição portátil
 
 CPython 3.13.12 — Python Software Foundation License. Texto em licencas/Python.txt.
 Código correspondente e pacote oficial para Windows x64

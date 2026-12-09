@@ -244,7 +244,7 @@ class Monitor(QObject):
         if self.journal:
             self.journal.close()
         self.project, self.run = project, run
-        self.journal = Journal(store.journal(project, run), recent[-1]["seq"] if recent else 0)
+        self.journal = Journal(store.journal(project, run), recent[-1]["seq"] if recent else 0) if run else None
         return recent
 
     def record(self, role, kind, data=b"", message="", timestamp=None):

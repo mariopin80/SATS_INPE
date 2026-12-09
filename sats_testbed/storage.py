@@ -1,5 +1,6 @@
 """Project directories, artifact revisions and test records."""
 
+import base64
 import copy
 import hashlib
 import json
@@ -211,13 +212,15 @@ class Store:
             if index.is_symlink() or index.parent.is_symlink() or index.parent.is_junction():
                 continue
             try:
+                self._recover_removal(index.parent)
                 self._recover_trial_paths(index.parent)
                 project = read_json(index)
                 project_id = checked_id(project["id"])
                 if (not isinstance(project.get("name"), str)
                         or not isinstance(project.get("artifacts"), list)
                         or not isinstance(project.get("runs"), list)
-                        or not any(run["id"] == project.get("activeRun") for run in project["runs"])):
+                        or (project["runs"] and not any(run["id"] == project.get("activeRun") for run in project["runs"]))
+                        or (not project["runs"] and project.get("activeRun"))):
                     raise ValueError(tr("Índice de projeto inválido."))
                 if project_id in self.projects:
                     raise ValueError(tr("O identificador do projeto já está em uso."))
@@ -259,13 +262,13 @@ class Store:
             if existing:
                 return existing
         run = {"id": identifier(), "phase": "SIL" if demo else "HIL",
-               "case": "Fluxo nominal · demonstrador" if demo else "Exploratório",
+               "case": "Fluxo nominal · demonstrador" if demo else "",
                "mode": "sim" if demo else "real", "created": now()}
         run["folder"] = "001-" + folder_name(run["case"], "Ensaio")[:60].rstrip(". ")
         project = {
             "id": identifier(), "name": name, "title": DEFAULT_BENCH_TITLE,
-            "created": now(), "demo": demo, "artifacts": [], "runs": [run],
-            "activeRun": run["id"], "builds": [], "uploads": [],
+            "created": now(), "demo": demo, "artifacts": [], "runs": [run] if demo else [],
+            "activeRun": run["id"] if demo else None, "builds": [], "uploads": [],
             "panels": {role: {"name": caption, "port": "", "baud": 115200,
                                "timestamp": True, "lines": True, "ending": "none"}
                        for role, caption in ROLES.items()},
@@ -291,7 +294,7 @@ class Store:
 
     @staticmethod
     def run(project, run_id=None):
-        return next((item for item in project["runs"] if item["id"] == (run_id or project["activeRun"])), None)
+        return next((item for item in project["runs"] if item["id"] == (run_id or project.get("activeRun"))), None)
 
     def run_dir(self, project, run):
         if run["phase"] not in PHASES:
@@ -537,7 +540,7 @@ class Store:
                 default = default_name if len(files) == 1 else f"{first} e mais {len(files) - 1}"
                 if kind == "sketch" and len(files) > 1:
                     default = main_sketch([PurePosixPath(p) for p in files]).stem
-                meta.update(name=label(name or default, "o nome do arquivo", 160),
+                meta.update(name=label(name or default, "o nome do arquivo", 160), defaultName=default,
                             files=sorted(files), sha256=digest.hexdigest())
                 if target.exists() or target.is_symlink():
                     raise FileExistsError(tr("A pasta de destino já existe. Importe novamente."))
@@ -629,6 +632,7 @@ class Store:
             raise
 
     def revisions_for_run(self, run):
+        run = run or {}
         rows = {role: dict(run.get("revisions", {}).get(role, {})) for role in ROLES}
         for role, values in rows.items():
             if run.get("model") and "model" not in values:
@@ -638,7 +642,7 @@ class Store:
                 values["sketch"] = sketch
         return rows
 
-    def save_run(self, project, phase, case, mode, revisions, run=None, *, verification=None):
+    def save_run(self, project, phase, case, mode, revisions, run=None, *, verification=None, repeated_from=None):
         if phase not in PHASES or mode not in ("real", "sim"):
             raise ValueError(tr("Selecione fase e fonte da captura."))
         case = label(case, "o caso de teste", 120)
@@ -646,6 +650,10 @@ class Store:
                   "created": now(), "revisions": revisions}
         result["folder"] = trial_folder(self.project_dir(project) / "ensaios" / phase,
                                         len(project["runs"]) + 1, case)
+        if repeated_from:
+            if not self.run(project, repeated_from):
+                raise ValueError(tr("Execução não encontrada."))
+            result["repeatedFrom"] = repeated_from
         if verification is not None:
             requirement = verification.get("requirement", "").strip()
             verdict = verification.get("verdict", "")
@@ -680,6 +688,14 @@ class Store:
                 run.update(old)
                 raise
             return run
+        if repeated_from and "verification" in result:
+            result["verification"].update(observed="", verdict="")
+        occupied = {r.get("folder", "").casefold() for r in project["runs"] if r["phase"] == phase}
+        base_folder = result["folder"]
+        suffix = 1
+        while result["folder"].casefold() in occupied:
+            suffix += 1
+            result["folder"] = f"{base_folder} ({suffix})"
         project["runs"].append(result)
         previous = project.get("activeRun")
         project["activeRun"] = result["id"]
@@ -750,6 +766,8 @@ class Store:
         return self.run_dir(project, run) / "captura.jsonl"
 
     def recent_events(self, project, run, limit=600):
+        if run is None:
+            return []
         target = self.journal(project, run)
         events = deque(maxlen=limit)
         if target.exists():
@@ -759,3 +777,356 @@ class Store:
                         break
                     events.append(json.loads(line))
         return list(events)
+
+
+    def folder_preference(self, key):
+        value = self.settings.get("folders", {}).get(key, "")
+        path = Path(value).expanduser() if value else Path.home()
+        return str(path if path.is_dir() else Path.home())
+
+    def remember_folder(self, key, directory):
+        directory = Path(directory).resolve()
+        if not directory.is_dir():
+            return
+        settings = {**self.settings, "folders": {**self.settings.get("folders", {}), key: str(directory)}}
+        write_json(self.root / "preferencias.json", settings)
+        self.settings = settings
+
+    @staticmethod
+    def default_artifact_name(item):
+        if item.get("defaultName"):
+            return item["defaultName"]
+        files = item["files"]
+        if item["kind"] == "sketch" and len(files) > 1:
+            return main_sketch([PurePosixPath(name) for name in files]).stem
+        first = PurePosixPath(min(files)).name
+        return first if len(files) == 1 else f"{first} e mais {len(files) - 1}"
+
+    def rename_artifact(self, project, item, name):
+        name = label(name or self.default_artifact_name(item), "o nome do arquivo", 160)
+        old = item["name"]
+        item["name"] = name
+        try:
+            self.save(project)
+        except Exception:
+            item["name"] = old
+            raise
+
+    def artifact_dependencies(self, project, item):
+        dependencies = [tr("Origem de {name}", name=artifact_label(other))
+                        for other in project["artifacts"] if other.get("source") == item["id"]]
+        for run in project["runs"]:
+            if any(item["id"] in parts.values() for parts in self.revisions_for_run(run).values()):
+                dependencies.append(tr("Ensaio {case} ({phase}, {id})", case=run["case"],
+                                       phase=run["phase"], id=run["id"]))
+        for record in project.get("builds", []) + project.get("uploads", []):
+            if item["id"] in json.dumps(record, ensure_ascii=False):
+                dependencies.append(tr("Registro de compilação ou gravação"))
+        return dependencies
+
+    @staticmethod
+    def _recover_removal(directory):
+        marker = directory / ".remocao.json"
+        if not marker.exists():
+            return
+        record = read_json(marker)
+        name = record["staging"]
+        if len(relative_file(name).parts) != 1 or not name.startswith(".remocao-"):
+            raise ValueError(tr("Registro de exclusão inválido."))
+        staging = directory.parent / name
+        if staging.is_symlink():
+            raise ValueError(tr("Registro de exclusão inválido."))
+        for number, relative in enumerate(record["paths"]):
+            saved = staging / str(number)
+            target = directory / relative_file(relative)
+            if saved.exists():
+                if target.exists():
+                    raise ValueError(tr("Não foi possível recuperar a exclusão."))
+                target.parent.mkdir(parents=True, exist_ok=True)
+                saved.rename(target)
+        write_json(directory / "projeto.json", read_json(staging / "indice-anterior.json"))
+        marker.unlink()
+        shutil.rmtree(staging)
+
+    def _remove_entries(self, project, updated, paths):
+        directory = self.project_dir(project)
+        staging = Path(tempfile.mkdtemp(prefix=".remocao-", dir=directory.parent))
+        marker = directory / ".remocao.json"
+        paths = list(dict.fromkeys(paths))
+        try:
+            for path in paths:
+                if not path.is_relative_to(directory) or path == directory or path.is_symlink():
+                    raise ValueError(tr("Caminho de exclusão inválido."))
+            write_json(staging / "indice-anterior.json", project)
+            write_json(marker, {"staging": staging.name,
+                                "paths": [p.relative_to(directory).as_posix() for p in paths]})
+            for number, path in enumerate(paths):
+                if path.exists():
+                    path.rename(staging / str(number))
+            self.save(updated)
+            marker.unlink()
+        except Exception:
+            if marker.exists():
+                self._recover_removal(directory)
+            else:
+                shutil.rmtree(staging, ignore_errors=True)
+            raise
+        project.clear()
+        project.update(updated)
+        shutil.rmtree(staging, ignore_errors=True)
+
+    def delete_artifact(self, project, item):
+        if self.artifact_dependencies(project, item):
+            raise ValueError(tr("O arquivo possui vínculos e não pode ser excluído."))
+        originals = self.original_dir(project, item)
+        paths = [originals / relative_file(name) for name in item["files"]]
+        # File-level removal keeps neighbouring logs, captures and unregistered files.
+        updated = copy.deepcopy(project)
+        updated["artifacts"] = [a for a in updated["artifacts"] if a["id"] != item["id"]]
+        for other in updated["artifacts"]:
+            other_paths = {self.original_dir(project, other) / relative_file(n) for n in other["files"]}
+            if set(paths) & other_paths:
+                raise ValueError(tr("O arquivo possui vínculos e não pode ser excluído."))
+        self._remove_entries(project, updated, paths)
+
+    def delete_run(self, project, run):
+        directory = self.run_dir(project, run)
+        logs = [a for a in project["artifacts"] if a.get("run") == run["id"] and a["kind"] == "log"]
+        log_ids = {a["id"] for a in logs}
+        for item in logs:
+            if self.artifact_dependencies(project, item):
+                raise ValueError(tr("O arquivo possui vínculos e não pode ser excluído."))
+        for item in project["artifacts"]:
+            if item["id"] not in log_ids and self.original_dir(project, item).is_relative_to(directory):
+                raise ValueError(tr("A pasta contém arquivos compartilhados com outro registro."))
+        paths = [directory]
+        for item in logs:
+            paths.extend(self.original_dir(project, item) / relative_file(n) for n in item["files"]
+                         if not (self.original_dir(project, item) / relative_file(n)).is_relative_to(directory))
+        updated = copy.deepcopy(project)
+        updated["runs"] = [r for r in updated["runs"] if r["id"] != run["id"]]
+        updated["artifacts"] = [a for a in updated["artifacts"] if a["id"] not in log_ids]
+        if updated.get("activeRun") == run["id"]:
+            updated["activeRun"] = updated["runs"][-1]["id"] if updated["runs"] else None
+        self._remove_entries(project, updated, paths)
+
+    def rename_project(self, project, name):
+        name = label(name, "o nome do projeto", 80)
+        old_dir = self.project_dir(project)
+        desired = folder_name(name, "Projeto")
+        target = (old_dir.parent / desired if old_dir.name.casefold() == desired.casefold()
+                  else available_folder(old_dir.parent, desired))
+        old_name = project["name"]
+        moved = old_dir.name != target.name
+        intermediate = old_dir.parent / (".renomear-" + identifier())
+        location = old_dir
+        try:
+            if moved:
+                if old_dir.name.casefold() == target.name.casefold():
+                    old_dir.rename(intermediate)
+                    location = intermediate
+                    intermediate.rename(target)
+                    location = target
+                else:
+                    old_dir.rename(target)
+                    location = target
+            self.project_dirs[project["id"]] = target
+            project["name"] = name
+            self.save(project)
+        except Exception:
+            project["name"] = old_name
+            if location.name != old_dir.name and location.exists():
+                location.rename(old_dir)
+            self.project_dirs[project["id"]] = old_dir
+            raise
+
+    def integrity(self, project, item):
+        result = {"id": item["id"], "name": item["name"], "baseline": item.get("sha256", ""),
+                  "measured": "", "status": "", "files": []}
+        digest = hashlib.sha256()
+        try:
+            directory = self.original_dir(project, item)
+            missing = []
+            for name in sorted(item["files"]):
+                path = directory / relative_file(name)
+                if path.is_symlink() or any(p.is_symlink() for p in path.parents if p != self.root.parent):
+                    raise OSError(tr("Link simbólico não permitido."))
+                try:
+                    with path.open("rb") as handle:
+                        size = os.fstat(handle.fileno()).st_size
+                        if len(item["files"]) > 1:
+                            digest.update(f"{name}\0{size}\0".encode())
+                        copied = 0
+                        while block := handle.read(1024 * 1024):
+                            copied += len(block)
+                            digest.update(block)
+                        if copied != size:
+                            raise OSError(tr("O arquivo mudou durante a leitura."))
+                except FileNotFoundError:
+                    missing.append(name)
+            result["files"] = missing
+            if missing:
+                result["status"] = "Ausente"
+            else:
+                result["measured"] = digest.hexdigest()
+                result["status"] = "Íntegro" if result["measured"] == result["baseline"] else "Alterado"
+        except (OSError, ValueError) as error:
+            result["status"] = "Falha na leitura"
+            result["files"] = [str(error)]
+        return result
+
+    def import_project(self, archive_path):
+        parent = self.root / "projetos"
+        parent.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".projeto-", dir=parent) as temp:
+            stage = Path(temp)
+            with zipfile.ZipFile(archive_path) as archive:
+                entries = archive.infolist()
+                if len(entries) > 10000 or sum(e.file_size for e in entries) > 512 * 1024 * 1024:
+                    raise ValueError(tr("O ZIP do projeto excede o limite de importação."))
+                paths = {}
+                spellings = {}
+                for entry in entries:
+                    raw = entry.filename.rstrip("/")
+                    path = relative_file(raw)
+                    if ((entry.external_attr >> 16) & 0o170000 not in (0, 0o040000, 0o100000)
+                            or len(path.parts) > 16):
+                        raise ValueError(tr("O ZIP contém links ou caminhos inválidos."))
+                    for depth in range(1, len(path.parts) + 1):
+                        spelling = str(PurePosixPath(*path.parts[:depth]))
+                        folded = spelling.casefold()
+                        if folded in spellings and spellings[folded] != spelling:
+                            raise ValueError(tr("O ZIP contém nomes duplicados."))
+                        spellings[folded] = spelling
+                    key = str(path).casefold()
+                    if key in paths:
+                        raise ValueError(tr("O ZIP contém nomes duplicados."))
+                    paths[key] = entry
+                indices = [e for e in entries if PurePosixPath(e.filename).name == "projeto.json" and not e.is_dir()]
+                if len(indices) != 1:
+                    raise ValueError(tr("O ZIP deve conter um único índice projeto.json."))
+                prefix = PurePosixPath(indices[0].filename).parent
+                if any(not PurePosixPath(e.filename).is_relative_to(prefix) for e in entries):
+                    raise ValueError(tr("O ZIP contém arquivos fora da pasta do projeto."))
+                for entry in entries:
+                    path = stage / relative_file(entry.filename.rstrip("/"))
+                    if entry.is_dir():
+                        path.mkdir(parents=True, exist_ok=True)
+                    else:
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        with archive.open(entry) as source, path.open("xb") as target:
+                            shutil.copyfileobj(source, target)
+            directory = stage / prefix
+            if any(p.name.startswith(".") for p in directory.rglob("*")):
+                raise ValueError(tr("O ZIP contém uma operação incompleta."))
+            project = read_json(directory / "projeto.json")
+            self._validate_project(project)
+            old_id = project["id"]
+            # Import always makes an independent copy. No project is overwritten.
+            project["id"] = identifier()
+            project["importedFrom"] = {"id": old_id, "created": now(), "archive": Path(archive_path).name}
+            self.project_dirs[project["id"]] = directory
+            try:
+                registered = set()
+                for item in project["artifacts"]:
+                    for filename in item["files"]:
+                        path = self.original_dir(project, item) / relative_file(filename)
+                        if path in registered:
+                            raise ValueError(tr("O índice contém arquivos duplicados."))
+                        registered.add(path)
+                    result = self.integrity(project, item)
+                    if result["status"] != "Íntegro":
+                        raise ValueError(tr("Falha na integridade do arquivo: {name}", name=item["name"]))
+                for run in project["runs"]:
+                    capture = self.journal(project, run)
+                    if capture.exists():
+                        previous_seq = 0
+                        with capture.open("rb") as handle:
+                            for line in handle:
+                                if not line.endswith(b"\n"):
+                                    break
+                                event = json.loads(line)
+                                if (event["role"] not in ROLES or event["kind"] not in ("SYS", "RX", "TX")
+                                        or not isinstance(event["seq"], int) or event["seq"] <= previous_seq
+                                        or not isinstance(event.get("message", ""), str)):
+                                    raise ValueError(tr("Captura inválida no projeto importado."))
+                                previous_seq = event["seq"]
+                                datetime.fromisoformat(event["time"])
+                                if "data" in event:
+                                    base64.b64decode(event["data"], validate=True)
+                write_json(directory / "projeto.json", project)
+                self._compact_trial_paths(project)
+                target = available_folder(parent, folder_name(project["name"], "Projeto"))
+                directory.rename(target)
+                self.project_dirs[project["id"]] = target
+            except Exception:
+                self.project_dirs.pop(project["id"], None)
+                raise
+            self.projects[project["id"]] = project
+            return project
+
+    @staticmethod
+    def _validate_project(project):
+        checked_id(project["id"])
+        label(project["name"], "o nome do projeto", 80)
+        label(project["title"], "o título da bancada", 100)
+        if not isinstance(project["runs"], list) or not isinstance(project["artifacts"], list):
+            raise ValueError(tr("Índice de projeto inválido."))
+        all_ids = set()
+        for record in project["runs"] + project["artifacts"]:
+            value = checked_id(record["id"])
+            if value in all_ids:
+                raise ValueError(tr("O identificador já está em uso."))
+            all_ids.add(value)
+            if not isinstance(record["created"], str):
+                raise ValueError(tr("Índice de projeto inválido."))
+        runs = {r["id"] for r in project["runs"]}
+        artifacts = {a["id"]: a for a in project["artifacts"]}
+        if (runs and project.get("activeRun") not in runs) or (not runs and project.get("activeRun")):
+            raise ValueError(tr("Índice de projeto inválido."))
+        for run in project["runs"]:
+            if run["phase"] not in PHASES or run["mode"] not in ("real", "sim"):
+                raise ValueError(tr("Fase de ensaio inválida."))
+            label(run["case"], "o caso de teste", 120)
+            verification = run.get("verification", {})
+            if (not isinstance(verification, dict) or verification.get("verdict", "") not in VERDICTS
+                    or any(not isinstance(verification.get(key, ""), str) for key in ("requirement", "expected", "observed"))):
+                raise ValueError(tr("Índice de projeto inválido."))
+            if run.get("repeatedFrom"):
+                checked_id(run["repeatedFrom"])
+            for role, parts in Store.revisions_for_run(None, run).items():
+                for kind, value in parts.items():
+                    item = artifacts.get(value)
+                    if kind not in LINEAGE or not item or item["kind"] != kind or item.get("role") not in (None, "", role):
+                        raise ValueError(tr("Revisão inválida no índice do projeto."))
+        for item in project["artifacts"]:
+            if item["kind"] not in KINDS or not isinstance(item["files"], list) or not item["files"]:
+                raise ValueError(tr("Índice de projeto inválido."))
+            label(item["name"], "o nome do arquivo", 160)
+            if not re.fullmatch("[a-f0-9]{64}", item["sha256"]):
+                raise ValueError(tr("Hash inválido no índice do projeto."))
+            if len({name.casefold() for name in item["files"]}) != len(item["files"]):
+                raise ValueError(tr("O índice contém arquivos duplicados."))
+            for name in item["files"]:
+                relative_file(name)
+            if any(not isinstance(item.get(key, ""), str) for key in ("revision", "detail", "defaultName")):
+                raise ValueError(tr("Índice de projeto inválido."))
+            if item["kind"] in ("script", "log"):
+                if item["phase"] not in PHASES:
+                    raise ValueError(tr("Fase de ensaio inválida."))
+                label(item["case"], "o caso de teste", 120)
+            if item.get("role") not in (None, "", *ROLES):
+                raise ValueError(tr("Componente inválido no índice do projeto."))
+            if item.get("source"):
+                source = artifacts.get(item["source"])
+                kind = item["kind"]
+                if (kind not in LINEAGE[1:] or not source or source["kind"] != LINEAGE[LINEAGE.index(kind)-1]
+                        or source.get("role") not in (None, "", item.get("role"))):
+                    raise ValueError(tr("Origem inválida no índice do projeto."))
+            if item["kind"] == "log" and item.get("run") not in runs:
+                raise ValueError(tr("Execução não encontrada."))
+        for role in ROLES:
+            panel = project["panels"][role]
+            label(panel["name"], "o nome do painel", 48)
+            if not isinstance(panel["baud"], int) or not 1 <= panel["baud"] <= 4000000 or panel["ending"] not in ("none", "lf", "cr", "crlf"):
+                raise ValueError(tr("Configuração do painel inválida."))

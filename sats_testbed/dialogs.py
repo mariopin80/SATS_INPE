@@ -44,6 +44,7 @@ class ImportDialog(Editor):
     def __init__(self, owner, store, project, initial_kind, active_run):
         super().__init__(owner, "Importar arquivos", "Importar")
         self.store, self.project = store, project
+        active_run = active_run or {}
         self.paths = []
         self.folder = False
         self.kind = combo([(tr(name), key) for key, name in KINDS.items()], initial_kind)
@@ -53,10 +54,10 @@ class ImportDialog(Editor):
         self.revision = QLineEdit()
         self.revision.setPlaceholderText(tr("Ex. v1.0"))
         self.source = combo([])
-        self.phase = combo([(p, p) for p in PHASES], active_run["phase"])
+        self.phase = combo([(p, p) for p in PHASES], active_run.get("phase", "HIL"))
         self.case = QLineEdit()
         self.run = combo([(f"{item['phase']} · {item['case']} · {local_date(item['created'])}", item["id"])
-                          for item in reversed(project["runs"])], active_run["id"])
+                          for item in reversed(project["runs"])], active_run.get("id"))
         file_actions = box(spacing=7)
         file_actions.addWidget(button("Selecionar arquivos…", self.pick_files))
         file_actions.addWidget(button("Selecionar pasta…", self.pick_folder))
@@ -123,19 +124,29 @@ class ImportDialog(Editor):
             self.chosen.setToolTip("\n".join(paths))
 
     def pick_files(self):
-        options = QFileDialog.Option.DontUseNativeDialog
+        directory = self.store.folder_preference("import:" + self.kind.currentData())
         if self.kind.currentData() == "model":
-            path, _ = QFileDialog.getOpenFileName(self, tr("Selecionar modelo UPPAAL"), "", tr("Modelo UPPAAL (*.xml)"),
-                                                  options=options)
-            self._picked([path] if path else [])
+            path, _ = QFileDialog.getOpenFileName(self, tr("Selecionar modelo UPPAAL"), directory, tr("Modelo UPPAAL (*.xml)"))
+            selected = [path] if path else []
         else:
-            paths, _ = QFileDialog.getOpenFileNames(self, tr("Selecionar arquivos"), options=options)
-            self._picked(paths)
+            paths, _ = QFileDialog.getOpenFileNames(self, tr("Selecionar arquivos"), directory)
+            selected = paths
+        self._picked(selected)
+        if selected:
+            self._remember_folder(self.paths[0].parent)
 
     def pick_folder(self):
         path = QFileDialog.getExistingDirectory(self, tr("Selecionar pasta"),
-                                                options=QFileDialog.Option.DontUseNativeDialog)
+                                                self.store.folder_preference("import:" + self.kind.currentData()))
         self._picked([path] if path else [], folder=True)
+        if path:
+            self._remember_folder(path)
+
+    def _remember_folder(self, directory):
+        try:
+            self.store.remember_folder("import:" + self.kind.currentData(), directory)
+        except OSError as error:
+            QMessageBox.warning(self, tr("Importar arquivos"), str(error))
 
     def accept(self):
         kind = self.kind.currentData()
@@ -154,21 +165,24 @@ class ImportDialog(Editor):
 
 
 class RunDialog(Editor):
-    def __init__(self, owner, store, project, current, editing=False):
+    def __init__(self, owner, store, project, current, editing=False, repeating=False):
         super().__init__(owner, "Editar ensaio" if editing else "Nova execução",
                          "Salvar" if editing else "Criar execução")
+        current = current or {}
         self.store, self.project, self.current = store, project, current
         self.editing = editing
         self.setMinimumWidth(690)
-        self.phase = combo([(p, p) for p in PHASES], current["phase"])
-        self.case = QLineEdit(current["case"] if editing else "")
+        self.phase = combo([(p, p) for p in PHASES], current.get("phase", "HIL"))
+        self.case = QLineEdit(current.get("case", "") if editing or repeating else "")
         self.case.setPlaceholderText(tr("Ex. Aquisição nominal"))
         self.case.setMaxLength(120)
-        self.mode = combo([(tr("Portas seriais"), "real"), (tr("Simulação da interface"), "sim")], current["mode"])
+        self.mode = combo([(tr("Portas seriais"), "real"), (tr("Simulação da interface"), "sim")], current.get("mode", "real"))
         for field, title in ((self.phase, "Fase"), (self.case, "Caso de teste"), (self.mode, "Fonte da captura")):
             self.add_field(title, field)
             field.setEnabled(not editing)
-        verification = current.get("verification", {}) if editing else {}
+        verification = dict(current.get("verification", {})) if editing or repeating else {}
+        if repeating:
+            verification.update(observed="", verdict="")
         self.requirement = QLineEdit(verification.get("requirement", ""))
         self.requirement.setMaxLength(120)
         self.expected = QPlainTextEdit(verification.get("expected", ""))
