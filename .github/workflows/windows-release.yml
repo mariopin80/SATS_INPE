@@ -12,7 +12,9 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    concurrency: sats-release-v0.1.4
+    concurrency:
+      group: sats-release-v0.1.4
+      cancel-in-progress: true
     steps:
       - name: Conferir se o pacote já foi publicado
         id: release
@@ -85,6 +87,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
           if gh release view v0.1.4 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release view v0.1.4 --repo "$GITHUB_REPOSITORY" --json assets \
               --jq '.assets[].name' | grep -x 'SATS_Testbed_v0.1.4_Windows_x64.zip'
