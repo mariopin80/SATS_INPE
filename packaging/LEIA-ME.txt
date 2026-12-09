@@ -1,4 +1,4 @@
-SATS Testbed v0.1.4 — Windows 10/11 x64
+SATS Testbed v0.1.5 — Windows 10/11 x64
 
 1. Extraia a pasta completa do ZIP.
 2. Dentro dela, abra SATS_Testbed.exe. O programa abre sua própria janela.
