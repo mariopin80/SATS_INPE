@@ -1,4 +1,4 @@
-# SATS Testbed v0.1.2
+# SATS Testbed v0.1.3
 
 Aplicação acadêmica da disciplina SQG-214. Organiza os artefatos e as evidências de cada projeto SATS e monitora duas portas seriais em uma janela desktop em Python e PySide6.
 
@@ -15,14 +15,18 @@ O executável é para Windows 10/11 x64 e não tem assinatura digital. O ZIP inc
 | Área | Operações |
 | --- | --- |
 | **Arquivos** | Importar modelos UPPAAL e CREATE, código C/C++ gerado, sketches completos, bibliotecas, guias, roteiros e logs. Abrir os originais ou a pasta do projeto. Exportar o projeto inteiro em ZIP. Cada importação guarda seus arquivos, revisão e SHA-256. |
-| **Bancada** | Conectar e configurar os dois monitores seriais de forma independente. Enviar comandos, escolher o terminador, reiniciar a porta, limpar a visualização e salvar logs individuais ou combinados. |
 | **Ensaios** | Criar e editar execuções MIL, SIL ou HIL, com ID do requisito, resultados esperado e observado, veredito e revisões por componente. A tabela de roteiros mostra todas as fases do projeto e os logs podem ser consultados por execução. |
+| **Bancada** | Conectar e configurar os dois monitores seriais de forma independente. Enviar comandos, escolher o terminador, reiniciar a porta, limpar a visualização e salvar logs individuais ou combinados. |
 
 Cada vínculo de origem aponta para uma revisão do passo anterior. A ordem é UPPAAL → CREATE → código gerado → sketch Arduino. Use **Vincular origem** em **Arquivos** para registrar essa relação após uma importação. Selecionar um sketch no formulário de execução preenche as origens conhecidas. O operador pode vincular manualmente as revisões sem origem registrada.
 
 Os projetos ficam em `%LOCALAPPDATA%\SATS Testbed\projetos`. Novos projetos usam o nome da missão na pasta. Novos artefatos versionados ficam diretamente na pasta da revisão, por exemplo `modelos/UPPAAL/v1.0/modelo.xml`. Projetos e artefatos da v0.1.0 e v0.1.1 abrem nos caminhos em que foram salvos. Feche a versão anterior antes de usar a nova.
 
 As bandeiras abaixo de **Ambiente local** alternam entre português do Brasil e inglês. O aplicativo salva a preferência para a próxima abertura.
+
+A barra lateral segue a ordem **Arquivos → Ensaios → Bancada**. No formulário de ensaios, os campos **Resultado esperado** e **Resultado observado** têm pelo menos três linhas visíveis.
+
+Os ensaios usam pastas como `ensaios/HIL/001-Fluxo nominal/`. O arquivo `captura.jsonl` e os logs ficam diretamente nessa pasta. Roteiros ficam em `ensaios/HIL/roteiros/`. Nomes repetidos recebem sufixos legíveis. Ao abrir projetos anteriores, o aplicativo reorganiza as pastas dos ensaios, mantendo seus identificadores, hashes e vínculos no índice. O registro temporário da reorganização permite recuperar a estrutura anterior caso uma falha interrompa a operação.
 
 ## Usar os dois Arduino Uno R3
 

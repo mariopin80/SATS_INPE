@@ -1,4 +1,4 @@
-name: SATS Testbed v0.1.2
+name: SATS Testbed v0.1.3
 
 on:
   push:
@@ -12,15 +12,15 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    concurrency: sats-release-v0.1.2
+    concurrency: sats-release-v0.1.3
     steps:
       - name: Conferir se o pacote já foi publicado
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v0.1.2 --repo "$GITHUB_REPOSITORY" --json isDraft,assets \
-            --jq 'select(.isDraft == false) | .assets[].name' | grep -x 'SATS_Testbed_v0.1.2_Windows_x64.zip'; then
+          if gh release view v0.1.3 --repo "$GITHUB_REPOSITORY" --json isDraft,assets \
+            --jq 'select(.isDraft == false) | .assets[].name' | grep -x 'SATS_Testbed_v0.1.3_Windows_x64.zip'; then
             echo "published=true" >> "$GITHUB_OUTPUT"
           else
             echo "published=false" >> "$GITHUB_OUTPUT"
@@ -64,36 +64,38 @@ jobs:
           e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118  LGPL-3.0.txt
           SUMS
           python -m pip install --no-index --no-deps ziglang-*.whl
+      - name: Verificar armazenamento e recuperação de ensaios
+        if: steps.release.outputs.published == 'false'
+        run: python -m unittest discover -s tests -v
       - name: Gerar e verificar o ZIP
         if: steps.release.outputs.published == 'false'
         run: |
-          test "$(python -c 'from sats_testbed import VERSION; print(VERSION)')" = 0.1.2
+          test "$(python -c 'from sats_testbed import VERSION; print(VERSION)')" = 0.1.3
           zig_exe="$(python -c 'from pathlib import Path; import ziglang; print(Path(ziglang.__file__).with_name("zig"))')"
           python packaging/build_windows.py --zig "$zig_exe" --wheels pacote --sources pacote \
-            --output dist/SATS_Testbed_v0.1.2_Windows_x64.zip
+            --output dist/SATS_Testbed_v0.1.3_Windows_x64.zip
       - name: Publicar o release no GitHub
         if: steps.release.outputs.published == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v0.1.2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release view v0.1.2 --repo "$GITHUB_REPOSITORY" --json assets \
-              --jq '.assets[].name' | grep -x 'SATS_Testbed_v0.1.2_Windows_x64.zip'
+          if gh release view v0.1.3 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release view v0.1.3 --repo "$GITHUB_REPOSITORY" --json assets \
+              --jq '.assets[].name' | grep -x 'SATS_Testbed_v0.1.3_Windows_x64.zip'
             exit
           fi
           cat > /tmp/sats-release-notes.md <<'NOTES'
-          SATS Testbed v0.1.2 para Windows 10/11 x64.
+          SATS Testbed v0.1.3 para Windows 10/11 x64.
           
-          - Pastas de projetos com nomes legíveis e artefatos versionados em pastas por revisão. Projetos das versões anteriores continuam acessíveis. #3 #4
-          - Registro do requisito, resultados esperado e observado e veredito em cada execução MIL, SIL ou HIL. #5
-          - Exportação do projeto completo em ZIP, incluindo modelos, códigos, sketches, roteiros e logs. #6
-          - Interface em português do Brasil e inglês, com seleção pelas bandeiras abaixo de **Ambiente local**. #7
-          - Roteiros do projeto visíveis em todas as fases, mesmo com o filtro de execuções ativo. #8
+          - Os campos Resultado esperado e Resultado observado mostram pelo menos três linhas completas. #10
+          - Ensaios usam pastas como ensaios/MIL/001-Fluxo nominal, com capturas e logs diretamente nessa pasta. Roteiros também têm caminhos curtos. #12
+          - A abertura de projetos anteriores reorganiza os caminhos dos ensaios e conserva os identificadores, hashes e vínculos. A reorganização tem recuperação para falhas e interrupções.
+          - A barra lateral apresenta Arquivos, Ensaios e Bancada, também na interface em inglês. #13
           
-          Extraia o pacote completo e abra **SATS_Testbed.exe**. Feche a versão anterior antes de abrir esta versão.
+          Extraia o pacote completo e abra SATS_Testbed.exe. Feche a versão anterior antes de abrir esta versão.
           NOTES
-          gh release create v0.1.2 dist/SATS_Testbed_v0.1.2_Windows_x64.zip \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SATS Testbed v0.1.2" \
+          gh release create v0.1.3 dist/SATS_Testbed_v0.1.3_Windows_x64.zip \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SATS Testbed v0.1.3" \
             --notes-file /tmp/sats-release-notes.md
 
   milestone:
@@ -103,14 +105,14 @@ jobs:
       contents: read
       issues: write
     steps:
-      - name: Encerrar a milestone v0.1.2
+      - name: Encerrar a milestone v0.1.3
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v0.1.2 --repo "$GITHUB_REPOSITORY" --json isDraft,assets \
-            --jq 'select(.isDraft == false) | .assets[].name' | grep -x 'SATS_Testbed_v0.1.2_Windows_x64.zip'
-          endpoint="repos/$GITHUB_REPOSITORY/milestones/2"
-          test "$(gh api "$endpoint" --jq '.title')" = v0.1.2
+          gh release view v0.1.3 --repo "$GITHUB_REPOSITORY" --json isDraft,assets \
+            --jq 'select(.isDraft == false) | .assets[].name' | grep -x 'SATS_Testbed_v0.1.3_Windows_x64.zip'
+          endpoint="repos/$GITHUB_REPOSITORY/milestones/3"
+          test "$(gh api "$endpoint" --jq '.title')" = v0.1.3
           test "$(gh api "$endpoint" --jq '.open_issues')" = 0
           if [ "$(gh api "$endpoint" --jq '.state')" = open ]; then
             gh api --method PATCH "$endpoint" --raw-field state=closed --jq '.state'

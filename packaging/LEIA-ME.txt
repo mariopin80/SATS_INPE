@@ -1,4 +1,4 @@
-SATS Testbed v0.1.2 — Windows 10/11 x64
+SATS Testbed v0.1.3 — Windows 10/11 x64
 
 1. Extraia a pasta completa do ZIP.
 2. Dentro dela, abra SATS_Testbed.exe. O programa abre sua própria janela.
@@ -7,9 +7,13 @@ SATS Testbed v0.1.2 — Windows 10/11 x64
    após cerca de cinco segundos.
 5. Use Salvar log combinado para guardar a captura na execução ativa.
 
-Projetos da v0.1.0 e da v0.1.1 ficam disponíveis na mesma pasta de trabalho.
+Projetos das versões anteriores ficam disponíveis na mesma pasta de trabalho.
 Feche a versão antiga antes de abrir a nova. Para compartilhar um projeto,
 use Arquivos → Exportar projeto (.zip).
+
+Na primeira abertura, os ensaios existentes recebem pastas legíveis. Logs
+e capturas ficam diretamente na pasta da execução. O aplicativo registra
+a reorganização para recuperar os dados em caso de interrupção.
 
 A gravação dos sketches nas placas é feita pela Arduino IDE. Os arquivos
 do demonstrador estão em Arquivos. Crie uma execução com Portas seriais

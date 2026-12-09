@@ -29,7 +29,7 @@ from .widgets import (
     new_table, refresh_language, selected_id, symbol, text,
 )
 
-NAVIGATION = {"files": "Arquivos", "bench": "Bancada", "runs": "Ensaios"}
+NAVIGATION = {"files": "Arquivos", "runs": "Ensaios", "bench": "Bancada"}
 
 
 class Window(QMainWindow):
