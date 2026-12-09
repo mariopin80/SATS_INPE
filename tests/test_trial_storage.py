@@ -19,7 +19,7 @@ class TrialStorageTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.store = Store(self.root / 'dados')
         self.project = self.store.create('Missão São José')
-        self.run = self.store.run(self.project)
+        self.run = self.store.save_run(self.project, 'HIL', 'Exploratório', 'real', {})
         self.source = self.root / 'log.txt'
         self.source.write_text('resultado 42\n', encoding='utf-8')
 

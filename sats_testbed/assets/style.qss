@@ -105,3 +105,8 @@ QComboBox::down-arrow { image: url("$ASSETS/chevron.png"); width: 12px; height: 
 QCheckBox::indicator { background: white; border: 1px solid #adbed0; border-radius: 3px; width: 13px; height: 13px; }
 QCheckBox::indicator:checked { background: #006697; border-color: #006697; image: url("$ASSETS/check.png"); }
 QCheckBox::indicator:hover { border-color: #0077ba; }
+QToolButton { background: #ffffff; border: 1px solid #cbd8e6; border-radius: 6px; padding: 7px 16px; color: #102035; }
+QToolButton:hover { background: #edf4fa; }
+QMenu { background: #ffffff; color: #102035; border: 1px solid #cbd8e6; padding: 5px; }
+QMenu::item { padding: 8px 16px; }
+QMenu::item:selected { background: #daecf9; }

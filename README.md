@@ -1,4 +1,4 @@
-# SATS Testbed v0.1.3
+# SATS Testbed v0.1.4
 
 Aplicação acadêmica da disciplina SQG-214. Organiza os artefatos e as evidências de cada projeto SATS e monitora duas portas seriais em uma janela desktop em Python e PySide6.
 
@@ -27,6 +27,20 @@ As bandeiras abaixo de **Ambiente local** alternam entre português do Brasil e 
 A barra lateral segue a ordem **Arquivos → Ensaios → Bancada**. No formulário de ensaios, os campos **Resultado esperado** e **Resultado observado** têm pelo menos três linhas visíveis.
 
 Os ensaios usam pastas como `ensaios/HIL/001-Fluxo nominal/`. O arquivo `captura.jsonl` e os logs ficam diretamente nessa pasta. Roteiros ficam em `ensaios/HIL/roteiros/`. Nomes repetidos recebem sufixos legíveis. Ao abrir projetos anteriores, o aplicativo reorganiza as pastas dos ensaios, mantendo seus identificadores, hashes e vínculos no índice. O registro temporário da reorganização permite recuperar a estrutura anterior caso uma falha interrompa a operação.
+
+## Novidades da v0.1.4
+
+- Novos projetos começam sem ensaios. Importe os materiais e use **Nova execução** para cadastrar seu primeiro caso de teste. A bancada precisa de uma execução antes de capturar dados. O demonstrador continua com seu exemplo.
+- O menu **Projeto**, no cabeçalho, permite **Renomear projeto** e **Importar projeto (.zip)**. A importação valida estrutura, vínculos e hashes e cria uma cópia independente. A identidade dos artefatos e ensaios permanece no projeto importado. Conflitos de pasta recebem sufixos, sem substituir projetos existentes. Pacotes de versões anteriores são aceitos e reorganizados quando necessário.
+- As janelas de arquivos e pastas usam os seletores nativos. Seus controles seguem o idioma do Windows. Títulos e filtros definidos pela aplicação seguem a bandeira escolhida. O aplicativo memoriza as últimas pastas de importação por tipo e as pastas de exportação.
+- **Arquivos → Editar** altera o nome exibido ou restaura o nome da importação, mantendo arquivos, revisão, hash e vínculos. **Excluir arquivo** solicita confirmação e preserva arquivos vizinhos. Arquivos referenciados por ensaios ou por outros artefatos ficam protegidos contra exclusão. A janela informa os vínculos.
+- **Verificar integridade** confere o artefato selecionado. **Verificar projeto** confere todos os artefatos registrados. A comparação mostra Íntegro, Alterado, Ausente ou Falha na leitura e os hashes para comparação. O hash registrado não é atualizado por essa operação.
+- Em **Ensaios**, as revisões de OBC e carga útil e os resultados de V&V aparecem em tabelas. A coluna e o filtro de veredito podem ser combinados com a fase. Fase, caso e fonte continuam bloqueados na edição de uma execução existente.
+- **Repetir ensaio** abre um novo cadastro com a configuração do ensaio de origem. A confirmação gera uma execução independente, com nova identificação e pasta, sem reaproveitar resultados observados, veredito ou captura. A referência à origem fica no índice.
+- **Excluir ensaio** pede confirmação e remove a execução, sua captura e logs exclusivos. Se estiver ativo, a captura é encerrada antes da exclusão. Modelos, códigos e roteiros compartilhados são preservados. É possível excluir o último ensaio.
+- **Exportar relatório** salva um HTML independente no idioma selecionado, com dados do ensaio, resultados, revisões, hashes e caminhos relativos das evidências. Abra-o em um navegador ou use a impressão do sistema para gerar PDF. Os hashes apresentados são as referências registradas na importação.
+
+Exclusões usam um registro de recuperação para restaurar dados se uma falha interromper a atualização. Alterações de nome e importações tratam falhas parciais. O cabeçalho exibe **Mario Pin - SQG-214 - 2026** nos dois idiomas.
 
 ## Usar os dois Arduino Uno R3
 
