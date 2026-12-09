@@ -178,7 +178,7 @@ class ProjectOperationsTests(unittest.TestCase):
         run = self.trial()
         self.add('log', run_id=run['id'])
         self.add('script', phase='HIL', case=run['case'])
-        self.add()
+        self.store.import_artifact(self.project, kind='guide', sources=[('.projeto.txt', self.source)])
         capture = self.store.journal(self.project, run)
         capture.write_text(json.dumps({'seq':1,'role':'obc','kind':'SYS','time':run['created']}) + '\n')
         archive = self.root/'Projeto.zip'

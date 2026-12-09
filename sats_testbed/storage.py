@@ -1017,7 +1017,7 @@ class Store:
                         with archive.open(entry) as source, path.open("xb") as target:
                             shutil.copyfileobj(source, target)
             directory = stage / prefix
-            if any(p.name.startswith(".") for p in directory.rglob("*")):
+            if any((directory / name).exists() for name in (".remocao.json", ".ensaios-migration.json")):
                 raise ValueError(tr("O ZIP contém uma operação incompleta."))
             project = read_json(directory / "projeto.json")
             self._validate_project(project)
