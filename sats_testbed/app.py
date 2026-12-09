@@ -177,23 +177,17 @@ class Window(QMainWindow):
         return page, layout
 
     @staticmethod
-    def _heading(eyebrow, title, *actions):
+    def _heading(title, *actions):
         header = box(spacing=10)
-        stack = box(True, 4)
-        tag = box(spacing=7)
         marker = QFrame()
-        marker.setObjectName("marker")
-        marker.setFixedSize(15, 3)
-        tag.addWidget(marker)
-        tag.addWidget(text(eyebrow, "eyebrow"))
-        tag.addStretch()
-        stack.addLayout(tag)
+        marker.setObjectName("titleDot")
+        marker.setFixedSize(10, 10)
+        header.addWidget(marker, 0, Qt.AlignmentFlag.AlignVCenter)
         title_label = text(title, "pageTitle")
         title_label.setWordWrap(True)
-        stack.addWidget(title_label)
-        header.addLayout(stack, 1)
+        header.addWidget(title_label, 1)
         for widget in actions:
-            header.addWidget(widget, 0, Qt.AlignmentFlag.AlignBottom)
+            header.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
         return header, title_label
 
     def _empty(self):
@@ -221,7 +215,7 @@ class Window(QMainWindow):
 
     def _files(self):
         page, layout = self._layout_page()
-        head, _ = self._heading("MATERIAIS DO PROJETO", "Arquivos",
+        head, _ = self._heading("Arquivos",
                                 button("Abrir pasta do projeto", self.open_project_folder),
                                 button("Exportar projeto (.zip)", self.export_project),
                                 button("+  Importar arquivos", self.import_files, "primary"))
@@ -247,10 +241,6 @@ class Window(QMainWindow):
         layout.addLayout(top)
         layout.addWidget(self.file_table, 1)
         details = box(True, 5, (11, 8, 11, 8))
-        self.file_info = text("Selecione um arquivo para ver seus vínculos.", "muted")
-        self.file_info.setWordWrap(True)
-        self.file_info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        details.addWidget(self.file_info)
         bottom = box()
         self.file_open = button("Abrir arquivo", self.open_artifact)
         self.file_location = button("Abrir localização", self.open_artifact_folder)
@@ -270,7 +260,7 @@ class Window(QMainWindow):
 
     def _bench(self):
         page, layout = self._layout_page()
-        head, self.bench_title = self._heading("MONITORAMENTO SERIAL", "Bancada de interoperabilidade",
+        head, self.bench_title = self._heading("Bancada de interoperabilidade",
                                               button("Editar bancada", self.edit_bench),
                                               button("↓  Salvar log combinado", lambda: self.save_log("both"), "primary"))
         layout.addLayout(head)
@@ -324,7 +314,7 @@ class Window(QMainWindow):
 
     def _runs(self):
         page, layout = self._layout_page()
-        head, _ = self._heading("MIL · SIL · HIL", "Ensaios",
+        head, _ = self._heading("Ensaios",
                                 button("Importar roteiro", lambda: self.import_files("script")),
                                 button("+  Nova execução", self.new_run, "primary"))
         layout.addLayout(head)
@@ -349,21 +339,20 @@ class Window(QMainWindow):
         self.run_table.doubleClicked.connect(self.open_selected_run)
         self.run_table.setMinimumHeight(200)
         layout.addWidget(self.run_table, 3)
-        controls = box()
-        controls.addWidget(button("Abrir na bancada", self.open_selected_run))
-        controls.addWidget(button("Editar ensaio", self.edit_run))
-        controls.addWidget(button("Ver logs", self.show_run_logs))
-        controls.addWidget(button("Importar log", lambda: self.import_files("log")))
+        controls = box(spacing=5)
+        self.run_edit = button("Editar ensaio", self.edit_run, "trialAction")
+        self.run_repeat = button("Repetir ensaio", self.repeat_run, "trialAction")
+        self.run_delete = button("Excluir ensaio", self.delete_run, "trialAction")
+        self.run_open = button("Abrir na bancada", self.open_selected_run, "trialAction")
+        self.run_report = button("Gerar relatório", self.export_report, "trialAction")
+        self.run_logs = button("Ver logs", self.show_run_logs, "trialAction")
+        self.run_import_log = button("Importar log", lambda: self.import_files("log"), "trialAction")
+        self.run_actions = (self.run_edit, self.run_repeat, self.run_delete, self.run_open,
+                            self.run_report, self.run_logs, self.run_import_log)
+        for control in self.run_actions:
+            controls.addWidget(control)
         controls.addStretch()
         layout.addLayout(controls)
-        actions = box()
-        self.run_repeat = button("Repetir ensaio", self.repeat_run)
-        self.run_delete = button("Excluir ensaio", self.delete_run)
-        self.run_report = button("Exportar relatório", self.export_report)
-        for control in (self.run_repeat, self.run_delete, self.run_report):
-            actions.addWidget(control)
-        actions.addStretch()
-        layout.addLayout(actions)
         self.run_info = text("", "muted")
         self.run_info.setWordWrap(True)
         layout.addWidget(self.run_info)
@@ -712,17 +701,6 @@ class Window(QMainWindow):
         self.file_open.setEnabled(bool(item))
         self.file_location.setEnabled(bool(item))
         self.file_link.setEnabled(bool(item) and item["kind"] in LINEAGE[1:])
-        if not item:
-            self.file_info.setText(tr("Nenhum arquivo nesta seleção."))
-            return
-        names = item["files"]
-        files = ", ".join(names[:3]) + (tr(" e mais {count}", count=len(names) - 3) if len(names) > 3 else "")
-        linked = self.store.artifact(self.project, item.get("source"))
-        origin = tr(" · Origem: {name}", name=artifact_label(linked)) if linked else ""
-        run = self.store.run(self.project, item.get("run")) if item.get("run") else None
-        case = f" · {run['phase']} · {run['case']}" if run else ""
-        detail = f"{tr(item['detail'])} · " if item.get("detail") else ""
-        self.file_info.setText(detail + files + origin + case + "\nSHA-256 " + item["sha256"])
 
     def edit_origin(self):
         item = self.store.artifact(self.project, selected_id(self.file_table))
@@ -888,11 +866,12 @@ class Window(QMainWindow):
             control.setEnabled(bool(item))
         for table in (self.revision_details, self.verification_details):
             table.setVisible(bool(item))
+        self.run_info.setVisible(not bool(item))
         if not item:
             self.run_info.setText(tr("Nenhum ensaio. Use Nova execução para criar seu primeiro caso de teste." if not self.project or not self.project["runs"]
                                      else "Nenhuma execução neste filtro."))
             return
-        self.run_info.setText(tr("ID do ensaio") + " · " + item["id"])
+        self.run_info.clear()
         revisions = self.store.revisions_for_run(item)
         rows = []
         for kind in LINEAGE:
@@ -1071,13 +1050,13 @@ class Window(QMainWindow):
         if not item:
             return
         name = folder_name(item["case"], "Ensaio")[:80] + ".html"
-        target, _ = QFileDialog.getSaveFileName(self, tr("Exportar relatório"),
+        target, _ = QFileDialog.getSaveFileName(self, tr("Gerar relatório"),
                         str(Path(self.store.folder_preference("export:report")) / name), tr("Relatório HTML (*.html)"))
         if not target:
             return
         if not target.lower().endswith((".html", ".htm")):
             target += ".html"
-            if Path(target).exists() and not self._confirm_delete("Exportar relatório", tr("Substituir o relatório existente?")):
+            if Path(target).exists() and not self._confirm_delete("Gerar relatório", tr("Substituir o relatório existente?")):
                 return
         def save():
             path = Path(target).resolve()

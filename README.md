@@ -1,4 +1,4 @@
-# SATS Testbed v0.1.4
+# SATS Testbed v0.1.5
 
 Aplicação acadêmica da disciplina SQG-214. Organiza os artefatos e as evidências de cada projeto SATS e monitora duas portas seriais em uma janela desktop em Python e PySide6.
 
@@ -28,6 +28,12 @@ A barra lateral segue a ordem **Arquivos → Ensaios → Bancada**. No formulár
 
 Os ensaios usam pastas como `ensaios/HIL/001-Fluxo nominal/`. O arquivo `captura.jsonl` e os logs ficam diretamente nessa pasta. Roteiros ficam em `ensaios/HIL/roteiros/`. Nomes repetidos recebem sufixos legíveis. Ao abrir projetos anteriores, o aplicativo reorganiza as pastas dos ensaios, mantendo seus identificadores, hashes e vínculos no índice. O registro temporário da reorganização permite recuperar a estrutura anterior caso uma falha interrompa a operação.
 
+## Novidades da v0.1.5
+
+Os títulos de Arquivos, Ensaios e Bancada passam a ter uma bolinha laranja à esquerda. Os rótulos superiores e seus traços foram removidos. O painel inferior de Arquivos mostra as ações, sem o resumo técnico. Os hashes continuam disponíveis em Verificar integridade. O ID do ensaio deixa de aparecer nos detalhes da tela e permanece nos registros e relatórios.
+
+As ações de Ensaios ficam em uma única linha, na ordem **Editar ensaio → Repetir ensaio → Excluir ensaio → Abrir na bancada → Gerar relatório → Ver logs → Importar log**. Gerar relatório mantém o formato HTML existente. As mudanças se aplicam aos dois idiomas.
+
 ## Novidades da v0.1.4
 
 - Novos projetos começam sem ensaios. Importe os materiais e use **Nova execução** para cadastrar seu primeiro caso de teste. A bancada precisa de uma execução antes de capturar dados. O demonstrador continua com seu exemplo.
@@ -38,7 +44,7 @@ Os ensaios usam pastas como `ensaios/HIL/001-Fluxo nominal/`. O arquivo `captura
 - Em **Ensaios**, as revisões de OBC e carga útil e os resultados de V&V aparecem em tabelas. A coluna e o filtro de veredito podem ser combinados com a fase. Fase, caso e fonte continuam bloqueados na edição de uma execução existente.
 - **Repetir ensaio** abre um novo cadastro com a configuração do ensaio de origem. A confirmação gera uma execução independente, com nova identificação e pasta, sem reaproveitar resultados observados, veredito ou captura. A referência à origem fica no índice.
 - **Excluir ensaio** pede confirmação e remove a execução, sua captura e logs exclusivos. Se estiver ativo, a captura é encerrada antes da exclusão. Modelos, códigos e roteiros compartilhados são preservados. É possível excluir o último ensaio.
-- **Exportar relatório** salva um HTML independente no idioma selecionado, com dados do ensaio, resultados, revisões, hashes e caminhos relativos das evidências. Abra-o em um navegador ou use a impressão do sistema para gerar PDF. Os hashes apresentados são as referências registradas na importação.
+- **Gerar relatório** salva um HTML independente no idioma selecionado, com dados do ensaio, resultados, revisões, hashes e caminhos relativos das evidências. Abra-o em um navegador ou use a impressão do sistema para gerar PDF. Os hashes apresentados são as referências registradas na importação.
 
 Exclusões usam um registro de recuperação para restaurar dados se uma falha interromper a atualização. Alterações de nome e importações tratam falhas parciais. O cabeçalho exibe **Mario Pin - SQG-214 - 2026** nos dois idiomas.
 

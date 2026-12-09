@@ -1,8 +1,8 @@
 1 24 "app.manifest"
 
 1 VERSIONINFO
-FILEVERSION 0, 1, 4, 0
-PRODUCTVERSION 0, 1, 4, 0
+FILEVERSION 0, 1, 5, 0
+PRODUCTVERSION 0, 1, 5, 0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -14,11 +14,11 @@ BEGIN
         BLOCK "041604b0"
         BEGIN
             VALUE "FileDescription", "SATS Testbed"
-            VALUE "FileVersion", "0.1.4"
+            VALUE "FileVersion", "0.1.5"
             VALUE "InternalName", "SATS_Testbed"
             VALUE "OriginalFilename", "SATS_Testbed.exe"
             VALUE "ProductName", "SATS Testbed"
-            VALUE "ProductVersion", "0.1.4"
+            VALUE "ProductVersion", "0.1.5"
         END
     END
     BLOCK "VarFileInfo"

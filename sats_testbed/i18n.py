@@ -342,4 +342,5 @@ ENGLISH = {
     "Os hashes são os registrados na importação. Use Verificar integridade para conferir o conteúdo atual.": "These hashes were registered during import. Use Check integrity to verify current contents.",
     "Projeto importado: {name}": "Project imported: {name}",
     "Captura inválida no projeto importado.": "Invalid capture in the imported project.",
+    "Gerar relatório": "Generate report",
 }
