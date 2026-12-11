@@ -2,12 +2,6 @@
 
 Aplicação acadêmica da disciplina SQG-214. Organiza os artefatos e as evidências de cada projeto SATS e monitora duas portas seriais em uma janela desktop em Python e PySide6.
 
-## Abrir no Windows
-
-1. Extraia **toda a pasta** do ZIP para o computador. Abra `SATS_Testbed.exe` dentro dela. O pacote portátil já inclui Python, Qt e pySerial.
-2. Clique em **Abrir demonstrador → Conectar simulação**. Digite `n` no OBC e pressione Enter. O fluxo nominal apresenta **RESULTADO OBC: 42** após cerca de cinco segundos. O comando `s` consulta o estado de cada painel.
-3. Use **Salvar log combinado** para registrar a captura na execução ativa. Os logs podem ser abertos em **Ensaios → Ver logs**.
-
 O executável é para Windows 10/11 x64 e não tem assinatura digital. O ZIP inclui o inicializador e os arquivos de execução que o acompanham.
 
 ## Áreas do projeto
